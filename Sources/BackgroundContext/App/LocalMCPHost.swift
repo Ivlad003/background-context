@@ -155,7 +155,7 @@ enum MCPGrant:String,CaseIterable,Hashable {
             clients.append(Client(id:peer.id,label:name))
             app?.notice="MCP · новий запит. Перевірте клієнта у Налаштування → MCP."
             reply["result"]=["protocolVersion":supported.contains(version) ? version : supported[0],
-                "serverInfo":["name":"background-context","version":(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.13.0")],"capabilities":["tools":["listChanged":false]],
+                "serverInfo":["name":"background-context","version":(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.14.0")],"capabilities":["tools":["listChanged":false]],
                 "instructions":"The owner must approve your live connection in Background Context > MCP. Never request or infer extra permissions."] as SourceJSON
         } else if method=="ping" { reply["result"]=SourceJSON() }
         else if !peer.initialized { reply["error"]=["code":-32600,"message":"Initialize first"] }

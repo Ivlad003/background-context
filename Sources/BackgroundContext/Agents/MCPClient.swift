@@ -12,6 +12,7 @@ final class MCPClient {
     typealias Object = [String: Any]
     enum Action: Equatable { case validate, read, create }
     let endpoint: URL
+    private let serverID: UUID
     let action: Action
     private let credential: () throws -> String?
     private let session: URLSession
@@ -31,6 +32,7 @@ final class MCPClient {
         }
         guard let endpoint = server.endpoint else { throw AgentError.invalidEndpoint }
         self.credential = credential ?? server.token
+        self.serverID = server.id
         self.endpoint = endpoint
         self.action = action
         configuration.timeoutIntervalForRequest = 15
@@ -137,9 +139,10 @@ final class MCPClient {
         throw AgentError.tooLarge
     }
 
-    private func call(_ name: String, arguments: Object,acceptText:Bool=false) async throws -> Object {
+    private func call(_ name: String, arguments: Object,acceptText:Bool=false, structuredOnly: Bool = false) async throws -> Object {
         let result = try await send("tools/call", ["name": name, "arguments": arguments])
         if let object = result["structuredContent"] as? Object { return object }
+        guard !structuredOnly else { throw AgentError.invalidResponse }
         guard let items = result["content"] as? [Object] else { throw AgentError.invalidResponse }
         if acceptText {
             let message=items.filter{$0["type"] as? String=="text"}.compactMap{$0["text"] as? String}.joined(separator:"\n")
@@ -162,6 +165,16 @@ final class MCPClient {
         let response=try await call("bc_tasks",arguments:["after":link.after])
         let result=try JSONDecoder().decode(InboxPage.self,from:JSONSerialization.data(withJSONObject:response))
         try result.validate(link)
+        return result
+    }
+    func webhooks(_ inbox: WebhookInbox) async throws -> WebhookPage {
+        guard action == .read, serverID == inbox.serverID, endpoint.absoluteString == inbox.url, inbox.valid,
+              try await discover().contains("bc_webhooks") else { throw AgentError.permission }
+        let response = try await call("bc_webhooks", arguments: ["project": inbox.project, "after": inbox.webhookAfter],
+                                      structuredOnly: true)
+        guard let result = try? JSONDecoder().decode(WebhookPage.self, from: JSONSerialization.data(withJSONObject: response))
+        else { throw AgentError.invalidResponse }
+        try result.validate(inbox)
         return result
     }
     func invoke(_ harness:TaskHarness,cardID:UUID,text:String) async throws -> String {

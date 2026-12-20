@@ -1,73 +1,117 @@
-import AVFoundation
 import CoreAudio
 import Foundation
 
-/// Use the selected HAL device's own format, even when macOS defaults to a
-/// Bluetooth headset with a different rate and channel count. The process tap
-/// is independent and stays pinned across microphone changes.
-final class VoiceCapture {
-    private var microphone: any VoiceInput
-    private var system: ApplicationAudioTap?
-    private var target: VoiceDevices.ApplicationBinding?
-    private var lastCheck = Date.distantPast
+/// The app tap has its own lifetime. A microphone transition never replaces it
+/// or changes a selected process into the global mix.
+protocol VoiceApplicationStream: AnyObject {
+    func start(bundle: String?, presenceOnly: Bool) throws
+    func read() throws -> [Float]
+    func setDirect(_ enabled: Bool)
+    func stop()
+}
 
-    private let presenceOnly:Bool
-    init(microphone: (any VoiceInput)? = nil, presenceOnly:Bool = false) {
-        self.presenceOnly=presenceOnly
-        self.microphone=microphone ?? RoomInput(presenceOnly:presenceOnly)
+final class VoiceCapture {
+    private let makeMicrophone: () -> any VoiceInput
+    private let makeTap: () -> any VoiceApplicationStream
+    private let presenceOnly: Bool
+    private var microphone: (any VoiceInput)?
+    private var system: (any VoiceApplicationStream)?
+    private var direct = false
+
+    convenience init(microphone: (any VoiceInput)? = nil, presenceOnly: Bool = false) {
+        self.init(presenceOnly: presenceOnly,
+                  makeMicrophone: { microphone ?? RoomInput(presenceOnly: presenceOnly) },
+                  makeTap: { ApplicationAudioTap() })
+    }
+
+    init(presenceOnly: Bool = false, makeMicrophone: @escaping () -> any VoiceInput,
+         makeTap: @escaping () -> any VoiceApplicationStream) {
+        self.presenceOnly = presenceOnly
+        self.makeMicrophone = makeMicrophone
+        self.makeTap = makeTap
     }
 
     func start(settings: AudioSettings, includeSystem: Bool) throws {
+        guard system == nil, microphone == nil else { throw VoiceIssue.invalidReply }
+        guard includeSystem || settings.microphoneOff != true else { throw VoiceIssue.noAudioSource }
         do {
-            let output = try VoiceDevices.output(includeSystem: includeSystem, bundle: settings.outputApp)
-            try microphone.start(settings:settings, includeSystem:false)
-            if output != .off {
-                let source = ApplicationAudioTap()
-                try source.start(output, presenceOnly:presenceOnly)
-                system = source
-                if case let .specific(binding) = output { target = binding }
+            if includeSystem {
+                let stream = makeTap()
+                system = stream
+                try stream.start(bundle: settings.outputApp, presenceOnly: presenceOnly)
             }
-            lastCheck = .distantPast
+            if settings.microphoneOff != true {
+                try openMicrophone(settings)
+            }
         } catch {
             stop()
             throw error
         }
     }
 
+    private func openMicrophone(_ settings: AudioSettings) throws {
+        let candidate = makeMicrophone()
+        do {
+            try candidate.start(settings: settings, includeSystem: false)
+            microphone = candidate
+        } catch {
+            candidate.stop()
+            throw error
+        }
+    }
+
+    func setMicrophoneEnabled(_ enabled: Bool, uid: String?) throws -> String? {
+        guard system != nil else { throw VoiceIssue.applicationUnavailable }
+        if enabled {
+            if microphone == nil {
+                var settings = AudioSettings()
+                settings.micUID = uid
+                try openMicrophone(settings)
+            }
+        } else {
+            if direct { setDirect(false) }
+            microphone?.stop()
+            microphone = nil
+        }
+        return deviceLabel
+    }
+
     func adoptMicrophone(from replacement: VoiceCapture) {
-        swap(&microphone,&replacement.microphone)
+        swap(&microphone, &replacement.microphone)
         replacement.stop()
     }
     var deviceLabel: String? { (microphone as? RoomInput)?.label }
 
     func read() throws -> ([Float], [Float]) {
-        let now=Date()
-        if let target, now.timeIntervalSince(lastCheck) >= 0.65 {
-            guard VoiceDevices.valid(target) else { throw VoiceIssue.applicationUnavailable }
-            lastCheck=now
-        }
-        return (try microphone.read().0, system?.ring?.drain() ?? [])
+        guard microphone != nil || system != nil else { throw VoiceIssue.noAudioSource }
+        return (try microphone?.read().0 ?? [], try system?.read() ?? [])
     }
 
     func setDirect(_ enabled: Bool) {
+        guard let microphone else { return }
+        direct = enabled
         microphone.setDirect(enabled)
-        system?.ring?.reset(enabled: !enabled)
+        system?.setDirect(enabled)
     }
 
     func stop() {
-        microphone.stop()
+        microphone?.stop()
+        microphone = nil
         system?.stop()
         system = nil
-        target = nil
+        direct = false
     }
     deinit { stop() }
 }
 
-private final class ApplicationAudioTap {
+private final class ApplicationAudioTap: VoiceApplicationStream {
+    private var target: VoiceDevices.ApplicationBinding?
+    private var lastCheck = Date.distantPast
+    private var tapRate: Double = 0
     private var tap: AudioObjectID = 0
     private var aggregate: AudioObjectID = 0
     private var callback: AudioDeviceIOProcID?
-    private(set) var ring: VoiceRing?
+    private var ring: VoiceRing?
     private let queue = DispatchQueue(label: "app.background-context.system-audio", qos: .userInteractive)
     private let issue = VoiceIssue("Не вдалося отримати звук програм. Перевірте доступ до системного аудіо в параметрах приватності macOS.")
 
@@ -83,7 +127,8 @@ private final class ApplicationAudioTap {
         return status == noErr && id != 0 ? [id] : []
     }
 
-    func start(_ output: VoiceDevices.Output, presenceOnly:Bool) throws {
+    func start(bundle: String?, presenceOnly: Bool) throws {
+        let output = try VoiceDevices.output(includeSystem:true, bundle:bundle)
         let description: CATapDescription
         switch output {
         case .off:
@@ -91,6 +136,7 @@ private final class ApplicationAudioTap {
         case .all:
             description = CATapDescription(monoGlobalTapButExcludeProcesses: ownProcess())
         case .specific(let selected):
+            target = selected
             let ids = Array(selected.clients.keys)
             guard !ids.isEmpty else { throw VoiceIssue.applicationUnavailable }
             description = CATapDescription(monoMixdownOfProcesses: ids)
@@ -107,15 +153,7 @@ private final class ApplicationAudioTap {
         description.muteBehavior = .unmuted
         guard AudioHardwareCreateProcessTap(description, &tap) == noErr else { throw issue }
 
-        var address = AudioObjectPropertyAddress(mSelector: kAudioTapPropertyFormat,
-                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
-        var format = AudioStreamBasicDescription()
-        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        guard AudioObjectGetPropertyData(tap, &address, 0, nil, &size, &format) == noErr,
-              format.mFormatID == kAudioFormatLinearPCM, format.mBitsPerChannel == 32,
-              format.mFormatFlags & kAudioFormatFlagIsFloat != 0,
-              format.mChannelsPerFrame == 1, (8_000...384_000).contains(format.mSampleRate)
-        else { throw issue }
+        tapRate = try sampleRate()
 
         let config: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Background Context",
@@ -126,7 +164,7 @@ private final class ApplicationAudioTap {
                                                kAudioSubTapDriftCompensationKey: true] as [String: Any]]
         ]
         guard AudioHardwareCreateAggregateDevice(config as CFDictionary, &aggregate) == noErr else { throw issue }
-        let ring = VoiceRing(rate: format.mSampleRate, presenceOnly:presenceOnly)
+        let ring = VoiceRing(rate: tapRate, presenceOnly:presenceOnly)
         self.ring = ring
         let status = AudioDeviceCreateIOProcIDWithBlock(&callback, aggregate, queue) { _, input, _, _, _ in
             guard input.pointee.mNumberBuffers > 0 else { return }
@@ -137,6 +175,39 @@ private final class ApplicationAudioTap {
         }
         guard status == noErr, let callback, AudioDeviceStart(aggregate, callback) == noErr else { throw issue }
     }
+
+    private func sampleRate() throws -> Double {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioTapPropertyFormat,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
+        var format = AudioStreamBasicDescription()
+        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        guard AudioObjectGetPropertyData(tap, &address, 0, nil, &size, &format) == noErr,
+              format.mFormatID == kAudioFormatLinearPCM, format.mBitsPerChannel == 32,
+              format.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+              format.mChannelsPerFrame == 1, (8_000...384_000).contains(format.mSampleRate)
+        else { throw issue }
+
+        return format.mSampleRate
+    }
+
+    func read() throws -> [Float] {
+        guard let ring, callback != nil, aggregate != kAudioObjectUnknown, tap != kAudioObjectUnknown else {
+            throw VoiceIssue.applicationUnavailable
+        }
+        // No samples is normal when Chrome or Zoom pauses. Verify the actual
+        // tap, its aggregate and the exact pinned clients instead of a timer on silence.
+        let now = Date()
+        if now.timeIntervalSince(lastCheck) >= 0.65 {
+            guard VoiceDevices.aggregateAlive(aggregate), try sampleRate() == tapRate else {
+                throw VoiceIssue.applicationUnavailable
+            }
+            if let target, !VoiceDevices.valid(target) { throw VoiceIssue.applicationUnavailable }
+            lastCheck = now
+        }
+        return ring.drain()
+    }
+
+    func setDirect(_ enabled: Bool) { ring?.reset(enabled: !enabled) }
 
     func stop() {
         if let callback {
@@ -153,6 +224,9 @@ private final class ApplicationAudioTap {
             tap = 0
         }
         ring = nil
+        target = nil
+        lastCheck = .distantPast
+        tapRate = 0
     }
 
     deinit { stop() }

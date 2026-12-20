@@ -99,6 +99,7 @@ extension Assistant {
         return "Діалог"
     }
     var petActionHelp:String {
+        if microphoneOff {return "Перейти до текстового чату"}
         if continuous {
             if paused {return retryPhrase ? "Повторити перерване розпізнавання і продовжити" : "Unmute · Відновити діалог"}
             if roomExport != nil {return "Відкрити голосову панель для вибору озвучення"}
@@ -110,6 +111,7 @@ extension Assistant {
     }
     func petAction(){
         guard layout == .pet,!petImporting,!pickingFiles else {return}
+        if microphoneOff {askInChat();return}
         if continuous {
             if paused {resumeConversation()}
             else if roomExport != nil {chooseLayout(.full)}

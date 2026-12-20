@@ -35,6 +35,11 @@ struct ContextItem: Identifiable, Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case id, title, kind, location }
 
+    // Only the project inbox persists this text. Ordinary pasted text stays ephemeral.
+    static func webhook(_ material: WebhookMaterial) -> ContextItem {
+        ContextItem(id: material.id, title: material.label, kind: .text, location: "", pasted: material.text)
+    }
+
     static func file(_ url: URL) throws -> ContextItem {
         let path = try ContextIO.canonical(url)
         let folder = (try? path.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true

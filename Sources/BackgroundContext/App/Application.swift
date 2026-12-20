@@ -14,13 +14,14 @@ struct BackgroundContextApp {
         }
         if Array(CommandLine.arguments.dropFirst()) == ["--check-audio-buffers"] {
             // Explicit terminal diagnostic. No sample reads, speech processing, uploads or profile writes.
-            guard isatty(STDIN_FILENO)==1,Bundle.main.bundleIdentifier=="app.background-context.mac",
-                  AVCaptureDevice.authorizationStatus(for:.audio) == .authorized else {exit(2)}
+            guard isatty(STDIN_FILENO)==1,Bundle.main.bundleIdentifier=="app.background-context.mac" else {exit(2)}
             _ = NSApplication.shared
             DispatchQueue.global(qos:.userInitiated).async {
                 let capture=VoiceCapture(presenceOnly:true)
                 do {
                     let prefs=try Archive().read()
+                    let needsMic=prefs.audio.microphoneOff != true
+                    if needsMic && AVCaptureDevice.authorizationStatus(for:.audio) != .authorized { exit(2) }
                     try capture.start(settings:prefs.audio,includeSystem:prefs.includeSystem)
                     var mic=false,system=false
                     for _ in 0..<40 {
@@ -28,11 +29,11 @@ struct BackgroundContextApp {
                         let buffers=try capture.read()
                         mic = mic || !buffers.0.isEmpty
                         system = system || !buffers.1.isEmpty
-                        if mic && (!prefs.includeSystem || system) {break}
+                        if (!needsMic || mic) && (!prefs.includeSystem || system) {break}
                     }
                     capture.stop()
                     print("Input buffers",mic,"app audio requested",prefs.includeSystem,"app buffers",system)
-                    exit(mic && (!prefs.includeSystem || system) ? 0:3)
+                    exit((!needsMic || mic) && (!prefs.includeSystem || system) ? 0:3)
                 } catch {
                     capture.stop()
                     print(error.localizedDescription)
@@ -65,6 +66,20 @@ struct BackgroundContextApp {
             executable:Bundle.main.executableURL?.lastPathComponent ?? "",arguments:CommandLine.arguments)
         guard launch != .refuse else { return }
         let application = NSApplication.shared
+        if launch == .normal {
+            // Do not load or write the shared archive while an older bundle is open.
+            let previous = NSRunningApplication.runningApplications(withBundleIdentifier:"app.background-context.mac")
+                .filter { !$0.isTerminated }.map(\.processIdentifier)
+            let blocked = launch.blocksSecondProfile(runningPIDs:previous,currentPID:getpid())
+            if Array(CommandLine.arguments.dropFirst()) == ["--check-launch"] {
+                print(blocked ? "Existing session protected" : "No other instance")
+                return
+            }
+            if blocked {
+                FileHandle.standardError.write(Data("Background Context уже відкрито. Збережіть роботу, вийдіть з попередньої версії й відкрийте цю копію ще раз.\n".utf8))
+                return
+            }
+        }
         let delegate = ApplicationDelegate()
         application.delegate = delegate
         application.setActivationPolicy(.accessory)
@@ -278,7 +293,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         finishItem?.isEnabled = assistant.canFinishMeeting || assistant.meetingReview != nil
         stopItem?.isEnabled = assistant.active || assistant.continuous
         let receiving=assistant.listening && !assistant.recognizing
-        let title = receiving ? "Background Context · Мікрофон активний" : "Background Context · Мікрофон вимкнено"
+        let title = "Background Context · " + (receiving ? assistant.listeningLabel : "Мікрофон вимкнено")
         item?.button?.image = NSImage(systemSymbolName: receiving ? "waveform.circle.fill" : "waveform.circle",
                                      accessibilityDescription:title)
         item?.button?.toolTip = title + (assistant.windowSession == nil ? "" : " · Захоплення вікна")
@@ -294,7 +309,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     func invokeShortcut() {
         guard !assistant.pickingFiles, assistant.pendingProject == nil else { return }
         showChat()
-        if assistant.listening && !assistant.direct && !assistant.busy && !assistant.locked {
+        if !assistant.microphoneOff && !assistant.switchingMic && assistant.listening && !assistant.direct && !assistant.busy && !assistant.locked {
             assistant.address()
         }
     }

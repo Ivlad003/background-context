@@ -31,6 +31,7 @@ extension Assistant {
         return roomLine == nil ? .waiting : .done
     }
     func enterRoom() {
+        guard !microphoneOff else { notice=microphonePrompt; return }
         guard !active,!busy,!loadingVoice,!locked else {return}
         roomStopped=false;roomLine=nil;roomExport=nil;voiceRoom=true
     }

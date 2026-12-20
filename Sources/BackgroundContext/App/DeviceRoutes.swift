@@ -10,17 +10,19 @@ struct RouteInventory {
 extension Assistant {
     func refreshRoutes() {
         guard (!interfaceOnly || CommandLine.arguments.contains("--route-check")),routeQuery==nil else {return}
+        let skipMic = microphoneOff
         routeQuery=Task { [weak self] in
-            let result=await Task.detached{RouteInventory(inputs:VoiceDevices.microphoneChoices(),outputs:VoiceDevices.speakers(),
-                defaultInput:(try? VoiceDevices.microphone(uid:nil).name) ?? "Вхід недоступний",
+            let result=await Task.detached{RouteInventory(inputs:skipMic ? [] : VoiceDevices.microphoneChoices(),outputs:VoiceDevices.speakers(),
+                defaultInput:skipMic ? "Вимкнено" : ((try? VoiceDevices.microphone(uid:nil).name) ?? "Вхід недоступний"),
                 defaultOutput:(try? VoiceDevices.speaker(nil).name) ?? "Вихід недоступний")}.value
+            guard !Task.isCancelled else {return}
             self?.routes=result
             self?.routeQuery=nil
         }
     }
 
     func configureMic(_ uid:String?) {
-        guard !starting,!checkingInput,!switchingMic else {return}
+        guard !microphoneOff,!starting,!checkingInput,!switchingMic else {return}
         if !listening || recognizing || !voice.hasLiveInput {
             // During processing, playback or pause there is no open input.
             // The next turn will resolve the chosen UID without unmuting.
@@ -67,12 +69,12 @@ struct DeviceRoutes:View {
         Group {
             if compact {
                 Section("Звук розмови"){
-                    micMenu
+                    if !app.microphoneOff { micMenu }
                     speakerMenu
                     if !app.routeError.isEmpty { Text(app.routeError) }
                 }
             } else {
-                micMenu
+                if !app.microphoneOff { micMenu }
                 speakerMenu
             }
         }

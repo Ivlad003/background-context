@@ -11,7 +11,7 @@
 ```sh
 BC_SFCC_ROOT=/path/to/project BC_CONFLUENCE_SITE=example \
 BC_CONFLUENCE_SPACE=DEMO BC_CONFLUENCE_SPACE_ID=12345 \
-"/Applications/Background Context 0.12.0.app/Contents/MacOS/BackgroundContext"
+"/Applications/Background Context 0.14.0.app/Contents/MacOS/BackgroundContext"
 ```
 
 ## Умови використання копії

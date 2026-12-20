@@ -5,8 +5,8 @@
     <key>CFBundleDisplayName</key><string>Background Context</string>
     <key>CFBundleExecutable</key><string>BackgroundContext</string>
     <key>CFBundleIdentifier</key><string>app.background-context.mac</string>
-    <key>CFBundleVersion</key><string>19</string>
-    <key>CFBundleShortVersionString</key><string>0.13.0</string>
+    <key>CFBundleVersion</key><string>20</string>
+    <key>CFBundleShortVersionString</key><string>0.14.0</string>
     <key>SUFeedURL</key><string>https://github.com/Ivlad003/background-context/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key><string>BvKVrv4uAHcwvjnLuiZGv2C813FvMOJNVg4hWSXdsP8=</string>
     <key>SURequireSignedFeed</key><true/>
@@ -24,6 +24,6 @@
     <key>LSMultipleInstancesProhibited</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Розпізнавання голосових запитань і коментарів після натискання кнопки слухання.</string>
-    <key>NSAudioCaptureUsageDescription</key><string>Розпізнавання звуку інших програм разом із мікрофоном, коли ви обрали цей режим і запустили слухання.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Розпізнавання звуку вибраної програми або всіх програм після підтвердження слухання. Мікрофон вмикається окремо.</string>
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>

@@ -14,7 +14,16 @@ struct WorkView: View {
                         HStack {
                             Text("Задачі · \(p.tasks.count)").font(.headline)
                             Spacer()
-                            if p.inbox != nil && !model.isLocal {
+                            if p.activeWebhook != nil && !model.isLocal {
+                                if p.inbox == nil {
+                                    Button("Отримати із Zapier") { model.pullWebhooks() }.disabled(model.locked || model.busy).overlayCheck(model,"pull-zapier")
+                                } else {
+                                    Menu("Отримати") {
+                                        Button("Отримати із Zapier") { model.pullWebhooks() }
+                                        Button("Чернетки Telegram, PLAUD і MCP") { model.pullInbox() }
+                                    }.disabled(model.locked || model.busy)
+                                }
+                            } else if p.inbox != nil && !model.isLocal {
                                 Button("Отримати"){model.pullInbox()}.disabled(model.locked || model.busy).help("Отримати вхідні чернетки")
                             }
                             Button("Нова задача") { model.draft() }
@@ -98,11 +107,15 @@ struct EditorView: View {
                 }
             }
             Text(explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            if project.duplicate(of: item) {
+                Text("Уже є задача з такою самою метою. Уточніть мету перед запуском.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
             HStack {
                 Button("Зберегти чернетку") { if model.storeDraft(item) { model.editor = nil } }.disabled(item.key.isEmpty)
                 Spacer()
                 Button("Запустити…") { confirm = item }.buttonStyle(.borderedProminent)
-                    .disabled(!item.canStart(model.access, model.prefs.mode, confirmed:true) || model.locked || model.busy)
+                    .disabled(!item.canStart(model.access, model.prefs.mode, confirmed:true) || project.duplicate(of: item) || model.locked || model.busy)
             }
             if model.access == .assistant { Text("Для запуску виберіть «Виконавець».").font(.caption) }
         } else {

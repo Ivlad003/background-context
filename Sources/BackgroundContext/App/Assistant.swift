@@ -106,6 +106,8 @@ final class Assistant: ObservableObject {
     @Published var roomStopped = false
     @Published var routes=RouteInventory()
     var routeQuery:Task<Void,Never>?
+    @Published var waitingForApplication=false
+    let applicationMeter=RoomSignal()
     @Published var switchingMic=false
     @Published var routeError=""
     var micChange:Task<Void,Never>?
@@ -370,7 +372,7 @@ final class Assistant: ObservableObject {
     func stop(continuingTurn:Bool=false) {
         if petMessage?.hint == true {dismissPetMessage()}
         if !continuingTurn {voice.releaseRoomKey();if continuous {paused=true}}
-        voice.onInputLevel = nil;voice.onDevice=nil
+        voice.onInputLevel = nil;voice.onDevice=nil;voice.onApplicationLevel=nil;applicationMeter.power=0
         inputProbe?.stop();inputProbe=nil;checkingInput=false;recognizing=false
         signal.power = 0
         forget(.transcript)
@@ -393,6 +395,8 @@ final class Assistant: ObservableObject {
         Task { await previous.reset() }
     }
     func start(directly: Bool = false, approvedOutput: Bool = false) {
+        if directly && microphoneOff { askInChat(); return }
+        if !directly && missingApplication { notice=applicationPrompt; return }
         if meetingReview != nil && !directly { openMeetingReview(); notice = "Незбережений огляд. Збережіть або видаліть його перед новою зустріччю."; return }
         guard !interfaceOnly, !active, !paused else { return }
         if let reason = voiceWait { notice = reason; return }
@@ -407,7 +411,7 @@ final class Assistant: ObservableObject {
         if catalogLoading { cancelCatalogUpdate() }
         page = .chat
         notice = ""
-        openingStage="Вмикаю мікрофон…"
+        openingStage=microphoneOff ? "Підключаю звук програм…" : "Вмикаю мікрофон…"
         starting = true
         single = directly
         direct = directly
@@ -419,9 +423,13 @@ final class Assistant: ObservableObject {
                 if self?.microphoneID==token { self?.inputLabel=name }
             }
         }
+        voice.onApplicationLevel = { [weak self] power in
+            guard let self,self.microphoneID == token,self.listening else {return}
+            self.applicationMeter.power=power
+        }
         voice.onInputLevel = { [weak self] power in
             guard let self, self.microphoneID == token, self.listening,
-                  self.voiceRoom || self.layout == .pet else {return}
+                  !self.microphoneOff else {return}
             self.signal.power = 0.26 * self.signal.power + 0.74 * power
         }
         let settings = prefs.audio, mode = prefs.mode, language = prefs.language
@@ -439,7 +447,7 @@ final class Assistant: ObservableObject {
             do {
                 try await self.voice.start(mode: mode, settings: settings, includeSystem: includeSystem, language: language,
                   room:self.voiceRoom && directly,progress:{ [weak self] message in
-                    guard let self,self.microphoneID==token,self.voiceRoom else {return}
+                    guard let self,self.microphoneID==token else {return}
                     self.openingStage=message
                     if message=="Розпізнаю запитання…" {self.recognizing=true;self.limitDirect()}
                 }, onSegment: { [weak self] segment in
@@ -447,7 +455,7 @@ final class Assistant: ObservableObject {
                     self.receive(segment)
                 }, onActivity: { [weak self] source, live in
                     guard let self, self.microphoneID == token else { return }
-                    if source == .microphone { self.microphoneTalking = live }
+                    if source == .microphone { self.microphoneTalking = live && !self.microphoneOff }
                     else { self.applicationTalking = live }
                 }, onError: { [weak self] message in
                     guard let self, self.microphoneID == token else { return }
@@ -467,6 +475,8 @@ final class Assistant: ObservableObject {
         }
     }
     func address() {
+        if microphoneOff { askInChat(); return }
+        if switchingMic { notice="Перемикаю мікрофон…"; return }
         if let reason = voiceWait { notice = reason; return }
         page = .chat
         if !active { start(directly: true) }
@@ -488,9 +498,12 @@ final class Assistant: ObservableObject {
     }
     func receive(_ segment: VoiceSegment) {
         guard listening, !segment.text.trimmed.isEmpty else { return }
-        guard segment.source == .microphone || (prefs.includeSystem && !direct && !single) else { return }
+        switch segment.source {
+        case .microphone: guard !microphoneOff else {return}
+        case .application: guard prefs.includeSystem && !direct && !single else {return}
+        }
         let clean = SpeechCorrection.identifiers(segment.text.withoutSecrets)
-        if direct && !busy {
+        if segment.source == .microphone && direct && !busy {
             oneShotTimeout?.cancel()
             direct = false
             if single { stop(continuingTurn:voiceRoom) } else { voice.setDirect(false) }

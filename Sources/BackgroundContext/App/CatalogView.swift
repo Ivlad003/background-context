@@ -101,7 +101,7 @@ struct CatalogView: View {
         }.disabled(model.locked)
     }
     func linked(_ id: UUID) -> Bool {
-        project.inbox?.serverID==id || (project.harnesses ?? []).contains{$0.serverID==id} || project.tasks.contains { if case let .mcp(server,_,_) = $0.worker { return server == id }; return false }
+        project.activeWebhook?.serverID == id || project.inbox?.serverID==id || (project.harnesses ?? []).contains{$0.serverID==id} || project.tasks.contains { if case let .mcp(server,_,_) = $0.worker { return server == id }; return false }
     }
     func parse(_ text: String) {
         defer { importText = "" }

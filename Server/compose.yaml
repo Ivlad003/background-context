@@ -1,6 +1,6 @@
 services:
   bc-server:
-    image: bc-server:0.12.0
+    image: bc-server:0.13.0
     build: .
     env_file: .env
     environment:

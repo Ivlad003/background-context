@@ -7,7 +7,9 @@ enum ContextPrompt: String, Identifiable {
 }
 
 extension Assistant {
-    var allContext: [ContextItem] { (project?.pinnedContext ?? []) + conversationItems }
+    var allContext: [ContextItem] {
+        (project?.pinnedContext ?? []) + (project?.webhookMaterials.map(ContextItem.webhook) ?? []) + conversationItems
+    }
     var hasSearchSources: Bool { project != nil || !allContext.isEmpty || !transcript.isEmpty || !windowHistory.isEmpty }
     func addContext(_ item: ContextItem) {
         guard !locked, !busy else { return }
@@ -29,6 +31,15 @@ extension Assistant {
     }
     func removeItem(_ item: ContextItem) {
         guard !locked, !busy else { return }
+        if let index = project?.webhookInboxes?.firstIndex(where: { $0.materials.contains { $0.id == item.id } }) {
+            let before = prefs
+            editProject { $0.webhookInboxes?[index].materials.removeAll { $0.id == item.id } }
+            guard storageOK else {
+                prefs = before
+                notice = "Не вдалося зберегти видалення вкладення Zapier."
+                return
+            }
+        }
         if project?.pinnedContext?.contains(where:{ $0.id == item.id }) == true {
             editProject { $0.pinnedContext?.removeAll { $0.id == item.id } }
         }
@@ -178,7 +189,8 @@ struct AttachmentsBar: View {
         }
     }
     func chip(_ item:ContextItem) -> some View {
-        let pinned = model.project?.pinnedContext?.contains(where: { $0.id == item.id }) == true
+        let fromInbox = model.project?.webhookMaterials.contains(where: { $0.id == item.id }) == true
+        let pinned = fromInbox || model.project?.pinnedContext?.contains(where: { $0.id == item.id }) == true
         let shared = model.sharedItems.contains(item.id)
         return HStack(spacing:5) {
             Menu {
@@ -194,14 +206,14 @@ struct AttachmentsBar: View {
                         if shared { model.resetMaterials() } else { authorize = item }
                     }
                 }
-                Button("Прибрати") { model.removeItem(item) }
+                Button(fromInbox ? "Прибрати з проєкту" : "Прибрати") { model.removeItem(item) }
             } label: {
                 Image(systemName:pinned ? "pin.fill" : item.kind == .link ? "link" : item.kind == .folder ? "folder" : "doc.text")
                 Text(item.title).lineLimit(1).truncationMode(.middle).frame(maxWidth:120)
                 if shared { Image(systemName:"network") }
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             Button { model.removeItem(item) } label:{ Image(systemName:"xmark").font(.caption2) }
-                .buttonStyle(.plain).accessibilityLabel("Прибрати " + item.title)
+                .buttonStyle(.plain).accessibilityLabel("Прибрати " + item.title).overlayCheck(model,"remove-attachment-"+item.id.uuidString)
         }.font(.caption).padding(.horizontal,9).padding(.vertical,5).background(Color.lagoon.opacity(0.09),in:Capsule())
             .disabled(model.busy || model.locked).help(item.title + (shared ? " · уривки онлайн" : " · локально"))
     }

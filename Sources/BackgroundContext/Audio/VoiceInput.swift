@@ -5,7 +5,14 @@ protocol VoiceInput: AnyObject {
     func start(settings: AudioSettings, includeSystem: Bool) throws
     func read() throws -> ([Float], [Float])
     func setDirect(_ enabled: Bool)
+    func setMicrophoneEnabled(_ enabled: Bool, uid: String?) throws -> String?
     func stop()
+}
+
+extension VoiceInput {
+    func setMicrophoneEnabled(_ enabled: Bool, uid: String?) throws -> String? {
+        throw VoiceIssue.applicationUnavailable
+    }
 }
 
 extension VoiceCapture: VoiceInput {}
@@ -19,6 +26,7 @@ final class VoiceInputSession: @unchecked Sendable {
     private let lock = NSLock()
     private var closed = false
     private var hasTap=false
+    private var microphoneEnabled = false
     private var openedLabel:String?
     var label:String? {lock.withLock { openedLabel }}
     private var opening: CheckedContinuation<Void, Error>?
@@ -38,6 +46,7 @@ final class VoiceInputSession: @unchecked Sendable {
     }
 
     func start(settings: AudioSettings, includeSystem: Bool) async throws {
+        guard includeSystem || settings.microphoneOff != true else { throw VoiceIssue.noAudioSource }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (result: CheckedContinuation<Void, Error>) in
                 let accepted = lock.withLock {
@@ -55,6 +64,7 @@ final class VoiceInputSession: @unchecked Sendable {
                         try source.start(settings: settings, includeSystem: includeSystem)
                         guard !isClosed else { throw CancellationError() }
                         hasTap=includeSystem
+                        microphoneEnabled = settings.microphoneOff != true
                         lock.withLock { openedLabel=(source as? RoomInput)?.label ?? (source as? VoiceCapture)?.deviceLabel }
                         settle(.success(()))
                     } catch {
@@ -69,12 +79,38 @@ final class VoiceInputSession: @unchecked Sendable {
         }
     }
 
+    /// A disabled input cannot be reopened by a UID change or direct address.
+    /// The caller requests mic permission only for an explicit enable action.
+    func setMicrophoneEnabled(_ enabled: Bool, uid: String?) async throws -> String? {
+        // Cancellation never prevents a safety mute, including rollback after
+        // a slow microphone open which completed after its caller was cancelled.
+        if enabled { try Task.checkCancellation() }
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async { [self] in
+                do {
+                    guard !isClosed, let input else { throw CancellationError() }
+                    guard hasTap else { throw VoiceIssue.applicationUnavailable }
+                    if microphoneEnabled != enabled {
+                        let name = try input.setMicrophoneEnabled(enabled, uid: uid)
+                        guard !isClosed else { throw CancellationError() }
+                        microphoneEnabled = enabled
+                        lock.withLock { openedLabel = enabled ? name : nil }
+                    }
+                    continuation.resume(returning: label)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     /// The serial queue orders reads, switches and shutdown. A candidate never
     /// requests app audio and cannot replace a stopped session.
     func changeMicrophone(to uid:String?) async throws -> String? {
         try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
                 guard !isClosed,let current=input else {continuation.resume(throwing:CancellationError());return}
+                guard microphoneEnabled else {continuation.resume(throwing:VoiceIssue.microphoneUnavailable);return}
                 let next=makeInput()
                 guard next !== current else {continuation.resume(throwing:VoiceIssue.microphoneUnavailable);return}
                 do {
@@ -104,14 +140,17 @@ final class VoiceInputSession: @unchecked Sendable {
         try await withCheckedThrowingContinuation { result in
             queue.async { [self] in
                 guard !isClosed, let input else { result.resume(throwing: CancellationError()); return }
-                result.resume(with: Result { try input.read() })
+                result.resume(with: Result {
+                    let samples = try input.read()
+                    return (microphoneEnabled ? samples.0 : [], samples.1)
+                })
             }
         }
     }
 
     func setDirect(_ enabled: Bool) {
         queue.async { [self] in
-            if !isClosed { input?.setDirect(enabled) }
+            if !isClosed, microphoneEnabled { input?.setDirect(enabled) }
         }
     }
 

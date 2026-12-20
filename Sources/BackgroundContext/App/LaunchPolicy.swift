@@ -2,6 +2,9 @@ import Foundation
 
 enum LaunchPolicy: Equatable {
     case normal, interfaceCheck, refuse
+    func blocksSecondProfile(runningPIDs:[Int32], currentPID:Int32) -> Bool {
+        self == .normal && runningPIDs.contains { $0 != currentPID }
+    }
     static func resolve(id:String?, executable:String, arguments:[String]) -> LaunchPolicy {
         if arguments.contains("--interface-check") { return .interfaceCheck }
         // A second launch via Launch Services can drop command-line options.

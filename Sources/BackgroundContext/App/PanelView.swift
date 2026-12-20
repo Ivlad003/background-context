@@ -57,10 +57,11 @@ struct PanelView: View {
         return audioText
     }
     var audioText: String {
-        if model.starting { return model.voiceRoom ? model.openingStage : "Запускаю мікрофон…" }
+        if model.starting { return model.openingStage }
         if model.recognizing {return "Мікрофон вимкнено · розпізнаю"}
         if model.direct { return model.continuous ? "Діалог · мікрофон увімкнено" : "Говоріть · одне запитання" }
-        if model.listening { return model.prefs.includeSystem ? "Мікрофон + " + model.appLabel : "Слухаю · мікрофон" }
+        if model.listening { return model.prefs.includeSystem ? model.listeningLabel : "Слухаю · мікрофон" }
+        if model.microphoneOff { return "Мікрофон вимкнено · " + model.appLabel }
         return model.isLocal ? "Мікрофон вимкнено · локально" : "Мікрофон вимкнено"
     }
     var body: some View {
@@ -296,9 +297,14 @@ struct ChatView: View {
             Image(systemName: model.hasSearchSources && !model.active ? "doc.text.magnifyingglass" : "waveform")
                 .font(.system(size: 30, weight: .light)).foregroundStyle(Color.lagoon)
                 .frame(width: 60,height: 60).background(Color.lagoon.opacity(0.09), in: Circle())
-            Text(model.starting ? "Вмикаю мікрофон…" : model.active ? "Слухаю" : model.hasSearchSources ? "Що з’ясувати?" : "Про що поговоримо?")
+            Text(model.starting ? model.openingStage : model.active ? "Слухаю" : model.hasSearchSources ? "Що з’ясувати?" : "Про що поговоримо?")
                 .font(.system(size: 20, weight: .semibold,design:.rounded))
-            if model.active {
+            if model.microphoneOff {
+                Text(model.missingApplication ? model.applicationPrompt : model.active ?
+                     "Репліки програми формують контекст.\nВведіть запитання в чаті." :
+                     "Лише звук програм · " + model.appLabel + "\nНатисніть «Слухати», щоб почати.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            } else if model.active {
                 Text(model.direct ? "Скажіть запитання в мікрофон." : model.prefs.includeSystem ? "Фрази з програми формують контекст.\nГолосові запитання приймаються з мікрофона." : "Щоб отримати відповідь, натисніть\n«Запитати» або ⌃⌥Пробіл і говоріть.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             } else if let p = model.project {
@@ -406,22 +412,22 @@ struct ChatView: View {
                             .disabled(model.input.trimmed.isEmpty || model.locked || model.loadingFiles)
                     }
                 }
-                HStack(spacing:5) {
+                HStack(spacing:4) {
                     MicControls(model:model).fixedSize(horizontal:true,vertical:false)
                     Button { model.address() } label: {
-                        Label(model.direct ? "Скасувати" : "Запитати",systemImage:"waveform")
+                        Label(model.direct ? "Скасувати" : "Запитати",systemImage:model.microphoneOff ? "keyboard" : "waveform")
                             .frame(minHeight:26).contentShape(Rectangle())
-                    }.disabled(!model.askEnabled)
+                    }.fixedSize(horizontal:true,vertical:false).disabled(!model.askEnabled)
                         .accessibilityIdentifier("ask-by-voice")
-                        .help(model.voiceWait ?? "Одне запитання з мікрофона")
-                    Spacer()
+                        .help(model.microphoneOff ? "Ввести запитання в чаті без мікрофона" : model.voiceWait ?? "Одне запитання з мікрофона").overlayCheck(model,"ask-chat")
+                    Spacer(minLength:0)
                     Button { model.workDesk.show(model,model.input) } label: {
                         Image(systemName:"desktopcomputer").font(.system(size:15)).frame(width:22,height:26)
                     }.accessibilityLabel("Робоче вікно").help("Знайти на сайті та в коді · Підготувати зміну")
                      .disabled(model.active || model.locked)
                     Button { model.enterRoom() } label: {
                         Image(systemName:"headphones").font(.system(size:16)).frame(width:23,height:26)
-                    }.accessibilityLabel("Голосова розмова").help("Діалог із паузою або разове питання")
+                    }.accessibilityLabel("Голосова розмова").help(model.microphoneOff ? model.microphonePrompt : "Діалог із паузою або разове питання")
                         .disabled(model.active || model.busy || model.locked || model.loadingVoice)
                     Button { model.configuration = .window } label: {
                         Image(systemName:"macwindow").font(.system(size:15))
@@ -442,11 +448,11 @@ struct ChatView: View {
                                 }
                                 Divider()
                                 Button("Очистити чат і зупинити слухання") { tools = false; if !model.protectReview() {model.clearSession(); model.resumePolling()} }.disabled(model.locked)
-                                Text("⌃⌥Пробіл відкриває чат. Під час слухання наступна фраза з мікрофона стане запитанням.")
+                                Text(model.microphoneOff ? "⌃⌥Пробіл відкриває чат без увімкнення мікрофона." : "⌃⌥Пробіл відкриває чат. Під час слухання наступна фраза з мікрофона стане запитанням.")
                                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                             }.padding(15).frame(width:335)
                         }
-                }.buttonStyle(.plain).font(.system(size:12,weight:.medium)).padding(.horizontal,6)
+                }.buttonStyle(.plain).font(.system(size:12,weight:.medium)).padding(.horizontal,2)
             }.padding(10)
                 .background(Color(nsColor:.textBackgroundColor).opacity(0.82), in:RoundedRectangle(cornerRadius:17))
                 .overlay(RoundedRectangle(cornerRadius:17).strokeBorder(focused ? Color.lagoon : .secondary.opacity(0.27)).allowsHitTesting(false))

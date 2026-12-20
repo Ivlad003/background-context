@@ -112,6 +112,7 @@ struct Project: Identifiable, Codable {
     var servers = [MCPServer]()
     var harnesses:[TaskHarness]?
     var inbox:InboxBinding?
+    var webhookInboxes: [WebhookInbox]?
     var pinnedContext: [ContextItem]? = nil
     var tasks = [WorkCard]()
     var notes = [ProjectNote]()
@@ -121,9 +122,13 @@ struct Project: Identifiable, Codable {
         tasks.contains { $0.id != task.id && $0.key == task.key && $0.state != .failed }
     }
     func accepts(_ task: WorkCard) -> Bool {
-        guard !duplicate(of: task) else { return false }
-        if let old = tasks.first(where: { $0.id == task.id }) { return old.state == .draft && old.remoteID == nil }
-        return true
+        if let old = tasks.first(where: { $0.id == task.id }) {
+            guard old.state == .draft && old.remoteID == nil else { return false }
+            // Allow editing a received draft even if a second event has the same goal.
+            // Execution checks duplicate(of:) independently before confirmation.
+            if let ref = old.intakeRef, ref.hasPrefix("webhook/") { return ref == task.intakeRef }
+        }
+        return !duplicate(of: task)
     }
     func inside(_ location: URL) -> Bool {
         let base = url.resolvingSymlinksInPath().standardizedFileURL.path

@@ -53,6 +53,11 @@ struct InterfaceCheck {
             try "func calculateArrivalTime() { }".write(to:base.appending(path:"Train.swift"),atomically:true,encoding:.utf8)
             defer { try? FileManager.default.removeItem(at:model.archive.directory) }
             model.setMode(.local)
+            if CommandLine.arguments.contains("--app-audio-check") {
+                try await checkAppAudio(panel:panel,host:host,model:model,capture:capture)
+                NSApp.terminate(nil)
+                return
+            }
             if CommandLine.arguments.contains("--route-check") {
                 guard model.interfaceOnly else {throw UIError("Requires isolated UI")}
                 model.refreshRoutes()

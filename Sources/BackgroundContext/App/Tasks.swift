@@ -52,6 +52,7 @@ extension Assistant {
         if editor?.id == id { editor = project?.tasks.first(where: { $0.id == id }) }
     }
     func run(_ card: WorkCard, confirmed: Bool) {
+        guard project?.duplicate(of: card) != true else { notice = "Уточніть мету. Уже є задача з такою самою метою."; return }
         guard !locked, !busy, let p = project, card.canStart(access, prefs.mode, confirmed: confirmed),
               p.url.resolvingSymlinksInPath().path == p.path, FileManager.default.isReadableFile(atPath: p.path)
         else { notice = "Перевірте проєкт, поля картки, режим і підтвердження."; return }

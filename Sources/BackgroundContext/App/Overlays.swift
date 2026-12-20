@@ -22,7 +22,7 @@ struct LayoutMenu: View {
 
 private extension Assistant {
     var waitingForLines: String {
-        if starting { return "Запускаю мікрофон…" }
+        if starting { return openingStage }
         if direct { return "Говоріть у мікрофон" }
         if listening { return "Чекаю на першу репліку…" }
         if !notice.isEmpty { return notice }

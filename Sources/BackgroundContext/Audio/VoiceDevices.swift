@@ -4,6 +4,7 @@ import Darwin
 import Foundation
 
 extension VoiceIssue {
+    static let noAudioSource = VoiceIssue("Виберіть звук програми або ввімкніть мікрофон у меню біля «Слухати».")
     static let microphoneUnavailable = VoiceIssue("Мікрофон недоступний. Відкрийте стрілку біля «Слухати», виберіть доступний пристрій і спробуйте знову.")
     static let applicationUnavailable = VoiceIssue("Джерело звуку програми недоступне або змінилося. Увімкніть відтворення у вибраній програмі та перезапустіть слухання.")
 }
@@ -204,6 +205,9 @@ enum VoiceDevices {
         let apps = applications()
         let audio = apps.first(where: { $0.bundle == bundle }).map { clients(for: $0) } ?? []
         return try selectOutput(includeSystem: true, bundle: bundle, apps: apps, audio: audio)
+    }
+    static func aggregateAlive(_ device: AudioObjectID) -> Bool {
+        number(device, kAudioDevicePropertyDeviceIsAlive) == 1
     }
     static func valid(_ target: ApplicationBinding) -> Bool {
         target.check(running: applications(), audio: clients(for: target.app))

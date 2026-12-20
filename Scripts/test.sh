@@ -6,3 +6,4 @@ swift test --jobs 3 --disable-xctest --enable-swift-testing
 binary="$(swift build --show-bin-path)/BackgroundContext"
 "$binary" --interface-check
 "$binary" --interface-check --daily-check
+"$binary" --interface-check --app-audio-check

@@ -145,7 +145,8 @@ struct SettingsView: View {
                 ForEach(HintLevel.allCases,id:\.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
             SourceChooser(model:model,settings:true)
-            if model.prefs.includeSystem { info("Кожен потік розпізнається окремо. Для браузера враховується звук усіх його вкладок. Перед зустріччю отримайте згоду учасників.") }
+            if model.microphoneOff { info("Мікрофон вимкнено. Для голосового діалогу ввімкніть його в джерелах.") }
+            else if model.prefs.includeSystem { info("Кожен потік розпізнається окремо. Для браузера враховується звук усіх його вкладок. Перед зустріччю отримайте згоду учасників.") }
             Divider()
             DialogueSettings(app:model)
             Divider()

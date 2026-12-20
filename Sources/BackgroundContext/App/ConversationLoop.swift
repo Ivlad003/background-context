@@ -2,7 +2,7 @@ import SwiftUI
 
 extension Assistant {
     func beginConversation(){
-        guard voiceRoom,!continuous,!active,!busy,!locked,!loadingVoice else {return}
+        guard !microphoneOff,voiceRoom,!continuous,!active,!busy,!locked,!loadingVoice else {return}
         loopID=UUID();continuous=true;paused=false;roomStopped=false
         roomLine=nil;roomExport=nil;notice=""
         start(directly:true)
@@ -25,7 +25,7 @@ extension Assistant {
         notice=""
     }
     func resumeConversation(usePhrase:Bool=true) {
-        guard voiceRoom,continuous,paused,!locked,!active,!busy,!loadingVoice else {return}
+        guard !microphoneOff,voiceRoom,continuous,paused,!locked,!active,!busy,!loadingVoice else {return}
         loopID=UUID();paused=false;notice="";roomStopped=false
         if let data=pendingPhrase,usePhrase {
             // No recognition request is started until the owner's explicit resume.
@@ -59,14 +59,14 @@ extension Assistant {
         stopVoiceOutput();roomStopped=true;roomExport=nil
     }
     func continueAfterReply() {
-        guard voiceRoom,continuous,!paused,!active,!busy,!loadingVoice else {return}
+        guard !microphoneOff,voiceRoom,continuous,!paused,!active,!busy,!loadingVoice else {return}
         guard notice.isEmpty else {paused=true;return}
         if isLocal && roomExport != nil {return}
         let token=loopID
         nextTurn?.cancel()
         nextTurn=Task { [weak self] in
             do {try await Task.sleep(for:.milliseconds(470))} catch {return}
-            guard let self,self.voiceRoom,self.loopID==token,self.continuous,!self.paused,!self.active,
+            guard let self,!self.microphoneOff,self.voiceRoom,self.loopID==token,self.continuous,!self.paused,!self.active,
                   !self.busy,!self.loadingVoice,!self.locked,!Task.isCancelled else {return}
             self.roomExport=nil
             self.start(directly:true)

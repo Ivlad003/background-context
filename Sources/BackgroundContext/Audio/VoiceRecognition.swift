@@ -29,9 +29,11 @@ final class VoiceRecognition {
         var detector = VoiceSegments()
         var active = false
         var lastActivity = Date.distantPast
+        var lastPacket: Date?
     }
     private var lanes = [VoiceSource: Lane]()
     private let includeSystem: Bool
+    private var includeMicrophone: Bool
     private var direct = false
     private var stopped = false
     var onSingleClip:((Data)->Void)?
@@ -45,10 +47,11 @@ final class VoiceRecognition {
     private let onActivity: (VoiceSource, Bool) -> Void
     private let onError: (String) -> Void
 
-    init(includeSystem: Bool, transcribe: @escaping (Data) async throws -> String,
+    init(includeSystem: Bool, includeMicrophone: Bool = true, transcribe: @escaping (Data) async throws -> String,
          onSegment: @escaping (VoiceSegment) -> Void, onActivity: @escaping (VoiceSource, Bool) -> Void,
          onError: @escaping (String) -> Void) {
         self.includeSystem = includeSystem
+        self.includeMicrophone = includeMicrophone
         self.transcribe = transcribe
         self.onSegment = onSegment
         self.onActivity = onActivity
@@ -65,7 +68,8 @@ final class VoiceRecognition {
 
     private func launch() {
         guard !stopped else { return }
-        for source in VoiceSource.allCases where source == .microphone || (includeSystem && !direct) {
+        for source in VoiceSource.allCases where lanes[source] == nil {
+            guard source == .microphone ? includeMicrophone : (includeSystem && !direct) else { continue }
             let (stream, pipe) = AsyncStream.makeStream(of: Clip.self, bufferingPolicy: .bufferingOldest(3))
             let task = Task { [weak self, transcribe, onSegment, onError] in
                 for await clip in stream {
@@ -94,7 +98,16 @@ final class VoiceRecognition {
         let active = time.timeIntervalSince(lane.lastActivity) < 0.4
         let changed = active != lane.active
         lane.active = active
-        let utterances = lane.detector.feed(samples)
+        // A process tap may stop sending even zero-valued samples on pause.
+        // End the last spoken phrase after the normal silence gap, exactly once.
+        let utterances: [Data]
+        if source == .application, samples.isEmpty, let last = lane.lastPacket, time.timeIntervalSince(last) >= 0.8 {
+            utterances = lane.detector.feed([Float](repeating:0,count:12_800))
+            lane.lastPacket = nil
+        } else {
+            if !samples.isEmpty { lane.lastPacket = time }
+            utterances = lane.detector.feed(samples)
+        }
         lanes[source] = lane
         if changed { onActivity(source, active) }
         for data in utterances {
@@ -112,13 +125,28 @@ final class VoiceRecognition {
             let wasActive = lanes[source]?.active == true
             lanes[source]?.detector = VoiceSegments()
             lanes[source]?.lastActivity = .distantPast
+            lanes[source]?.lastPacket = nil
             lanes[source]?.active = false
             if wasActive { onActivity(source, false) }
         }
     }
 
+    func setMicrophoneEnabled(_ enabled:Bool) {
+        guard !stopped, includeSystem, includeMicrophone != enabled else { return }
+        includeMicrophone = enabled
+        if !enabled {
+            direct = false
+            if let lane = lanes.removeValue(forKey:.microphone) {
+                lane.task.cancel()
+                lane.pipe.finish()
+                if lane.active { onActivity(.microphone,false) }
+            }
+        }
+        launch() // Only absent lanes. An existing app worker continues unchanged.
+    }
+
     func setDirect(_ enabled: Bool) {
-        guard !stopped, direct != enabled else { return }
+        guard !stopped, includeMicrophone, direct != enabled else { return }
         direct = enabled
         cancelLanes()
         launch()

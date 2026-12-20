@@ -11,7 +11,7 @@ struct TaskHarness:Identifiable,Codable,Equatable {
     var valid:Bool {
         MCPClient.safeID(tool) && MCPClient.safeID(field) && !name.isEmpty && name.count<=56 &&
         !MCPServer.sensitive(name) && !MCPServer.sensitive(tool) && !MCPServer.sensitive(field) &&
-        !["bc_tasks","bc_plaud"].contains(tool) && (tool != "bc_submit" || field=="goal")
+        !["bc_tasks","bc_plaud","bc_webhooks"].contains(tool) && (tool != "bc_submit" || field=="goal")
     }
 }
 struct InboxBinding:Codable,Equatable {

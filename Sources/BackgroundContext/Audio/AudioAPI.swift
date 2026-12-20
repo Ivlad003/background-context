@@ -14,6 +14,9 @@ struct AudioSettings: Codable, Sendable, Equatable {
     var micUID: String? = nil
     var speakerUID:String? = nil
     var outputApp: String? = nil
+    // Older profiles used the microphone for every session. Never infer a
+    // request to turn it back on from a stored UID or a device reconnect.
+    var microphoneOff: Bool? = nil
 }
 
 struct VoiceIssue: LocalizedError {
@@ -95,6 +98,12 @@ final class VoiceEngine {
     }
     private var session = UUID()
     private var micOnly = false
+    private(set) var microphoneEnabled = false
+    private var hasApplicationAudio = false
+    private var microphoneEpoch = UUID()
+    private var microphoneTransition: UUID?
+    private var reportFailure: ((String) -> Void)?
+    private static let permissionDenied = VoiceIssue("Дозвольте доступ до мікрофона в «Системні параметри → Приватність і безпека → Мікрофон» для Background Context.")
     var availableMicrophones: [VoiceSourceChoice] { VoiceDevices.microphoneChoices() }
     var availableApplications: [VoiceSourceChoice] { VoiceDevices.applicationChoices() }
     private var speechID = UUID()
@@ -103,11 +112,69 @@ final class VoiceEngine {
     private var playbackDevice:VoiceSourceChoice?
     var hasLiveInput:Bool {capture != nil && recognition != nil}
 
+    /// Switching the mic must not reset the process tap or its queued STT jobs.
+    func setMicrophoneEnabled(_ enabled:Bool, uid:String?) async throws -> String? {
+        guard hasApplicationAudio, let input=capture, let stream=recognition else { throw CancellationError() }
+        if enabled {
+            guard microphoneTransition == nil else { throw CancellationError() }
+            if microphoneEnabled { return input.label }
+        } else if !microphoneEnabled && microphoneTransition == nil {
+            return nil
+        }
+        let ticket = session
+        let transition = UUID()
+        microphoneTransition = transition
+        defer { if microphoneTransition == transition { microphoneTransition = nil } }
+        if enabled {
+            try Task.checkCancellation()
+            let authorized = await permission()
+            guard ticket == session, microphoneTransition == transition, !Task.isCancelled else { throw CancellationError() }
+            guard authorized else { throw Self.permissionDenied }
+            let label = try await input.setMicrophoneEnabled(true, uid:uid)
+            guard ticket == session, microphoneTransition == transition else { throw CancellationError() }
+            if Task.isCancelled {
+                // Cancellation may have raced an already successful HAL open.
+                try await releaseMicrophone(input, ticket:ticket)
+                throw CancellationError()
+            }
+            microphoneEpoch = UUID()
+            microphoneEnabled = true
+            stream.setMicrophoneEnabled(true)
+            onDevice?(label ?? "")
+            return label
+        }
+
+        // Invalidate all mic samples, queued clips and in-flight results
+        // synchronously, before waiting for the physical device to close.
+        microphoneEnabled = false
+        microphoneEpoch = UUID()
+        if micOnly {
+            micOnly = false
+            inputEpoch = UUID()
+            input.setDirect(false)
+        }
+        stream.setMicrophoneEnabled(false)
+        onInputLevel?(0)
+        try await releaseMicrophone(input, ticket:ticket)
+        guard ticket == session, microphoneTransition == transition else { throw CancellationError() }
+        return nil
+    }
+
+    private func releaseMicrophone(_ input:VoiceInputSession, ticket:UUID) async throws {
+        do { _ = try await input.setMicrophoneEnabled(false, uid:nil) }
+        catch {
+            if ticket == session {
+                reportFailure?("Не вдалося від’єднати мікрофон. Слухання зупинено. Виберіть «Лише звук програм» і почніть знову.")
+            }
+            throw error
+        }
+    }
+
     func changeMicrophone(to uid:String?) async throws -> String? {
-        guard let source=capture,recognition != nil else {throw CancellationError()}
-        let token=session
+        guard microphoneEnabled, microphoneTransition == nil, let source=capture, recognition != nil else { throw CancellationError() }
+        let token=session, epoch=microphoneEpoch
         let label=try await source.changeMicrophone(to:uid)
-        guard session==token,capture === source,!Task.isCancelled else {throw CancellationError()}
+        guard session==token,capture === source,microphoneEpoch==epoch,!Task.isCancelled else {throw CancellationError()}
         // All inputs produce mono 16 kHz. Retain the current phrase and STT workers.
         onDevice?(label ?? "")
         return label
@@ -145,6 +212,7 @@ final class VoiceEngine {
     var testPlayback:((Data, @escaping (Bool,Double)->Void) async throws -> Void)?
     var onDevice:((String)->Void)?
     var onInputLevel: ((Double) -> Void)?
+    var onApplicationLevel: ((Double) -> Void)?
     private var roomKey:Task<String,Error>?
     private var validation:Task<Void,Never>?
     private var validationLimit:Task<Void,Never>?
@@ -220,6 +288,8 @@ final class VoiceEngine {
                onSegment: @escaping (VoiceSegment) -> Void,
                onActivity: @escaping (VoiceSource, Bool) -> Void,
                onError: @escaping (String) -> Void) async throws {
+        let useMicrophone = settings.microphoneOff != true
+        guard useMicrophone || (includeSystem && !room) else { throw VoiceIssue.noAudioSource }
         stop()
         let ticket = session
         try Task.checkCancellation()
@@ -237,11 +307,11 @@ final class VoiceEngine {
             }
         }.value }
         guard session == ticket, !Task.isCancelled else { throw CancellationError() }
-        progress("Перевіряю дозвіл на мікрофон…")
-        let authorized = await permission()
-        guard session == ticket, !Task.isCancelled else { throw CancellationError() }
-        guard authorized else {
-            throw VoiceIssue("Дозвольте доступ до мікрофона в «Системні параметри → Приватність і безпека → Мікрофон» для Background Context.")
+        if useMicrophone {
+            progress("Перевіряю дозвіл на мікрофон…")
+            let authorized = await permission()
+            guard session == ticket, !Task.isCancelled else { throw CancellationError() }
+            guard authorized else { throw Self.permissionDenied }
         }
 
         if room {
@@ -265,7 +335,7 @@ final class VoiceEngine {
                 }
             }
         }
-        progress("Відкриваю аудіовхід…")
+        progress(useMicrophone ? "Відкриваю аудіовхід…" : "Підключаю звук програм. Перевірте запит дозволу macOS.")
         let input = VoiceInputSession(queue: inputQueue, makeInput: room ? makeRoomInput : makeInput)
         capture = input
         var initial:[Float]=[]
@@ -297,7 +367,7 @@ final class VoiceEngine {
             onError(error)
         }
         let credential=room && mode == .online ? roomKey : nil
-        let recognition = VoiceRecognition(includeSystem: includeSystem, transcribe: { [provider] data in
+        let recognition = VoiceRecognition(includeSystem: includeSystem, includeMicrophone:useMicrophone, transcribe: { [provider] data in
             var current=provider
             if let credential {
                 let value=try await credential.value
@@ -316,10 +386,13 @@ final class VoiceEngine {
             }
         }
         self.recognition = recognition
+        self.microphoneEnabled = useMicrophone
+        self.hasApplicationAudio = includeSystem
+        self.reportFailure = failure
         monitor = Task { [weak self] in
             var silentUntil = Date.distantPast
             var emptyMic = 0
-            var emptyApp = 0
+            var micWatchEpoch = self?.microphoneEpoch
             if !initial.isEmpty,let self,self.session==ticket,!Task.isCancelled {
                 self.onInputLevel?(Self.meter(initial))
                 do {try recognition.feed(initial,source:.microphone,at:Date())}
@@ -330,14 +403,18 @@ final class VoiceEngine {
                 try? await Task.sleep(for: .milliseconds(room ? 40 : 80))
                 guard let self, self.session == ticket, !Task.isCancelled else { break }
                 do {
-                    let epoch = self.inputEpoch
+                    let epoch = self.inputEpoch, micEpoch = self.microphoneEpoch
                     let (mic, app) = try await input.read()
                     guard self.session == ticket, !Task.isCancelled else { break }
                     guard self.inputEpoch == epoch else { continue }
-                    emptyMic = mic.isEmpty ? emptyMic + 1 : 0
-                    emptyApp = includeSystem && !self.micOnly && app.isEmpty ? emptyApp + 1 : 0
-                    if emptyMic > (room ? 120 : 60) { throw VoiceIssue.microphoneUnavailable }
-                    if emptyApp > 60 { throw VoiceIssue.applicationUnavailable }
+                    let acceptMic = self.microphoneEnabled && self.microphoneEpoch == micEpoch
+                    if acceptMic {
+                        if micWatchEpoch != micEpoch { emptyMic = 0; micWatchEpoch = micEpoch }
+                        emptyMic = mic.isEmpty ? emptyMic + 1 : 0
+                        if emptyMic > (room ? 120 : 60) { throw VoiceIssue.microphoneUnavailable }
+                    }
+                    // A paused player may produce no buffers. VoiceCapture.read()
+                    // checks the HAL binding itself, including during silence.
                     let now = Date()
                     if self.player?.isPlaying == true || self.synthesizer?.isSpeaking == true {
                         silentUntil = now.addingTimeInterval(0.4)
@@ -346,9 +423,12 @@ final class VoiceEngine {
                         recognition.discardPartial()
                         continue
                     }
-                    self.onInputLevel?(Self.meter(mic))
-                    try recognition.feed(mic, source: .microphone, at: now)
+                    if acceptMic {
+                        self.onInputLevel?(Self.meter(mic))
+                        try recognition.feed(mic, source: .microphone, at: now)
+                    }
                     if includeSystem && !self.micOnly {
+                        self.onApplicationLevel?(Self.meter(app))
                         try recognition.feed(app, source: .application, at: now)
                     }
                 } catch {
@@ -361,8 +441,9 @@ final class VoiceEngine {
 
     /// Invalidate queued and running jobs before accepting a direct question.
     func setDirect(_ enabled: Bool) {
-        guard micOnly != enabled else { return }
+        guard microphoneEnabled, micOnly != enabled else { return }
         micOnly = enabled
+        if enabled { onApplicationLevel?(0) }
         inputEpoch = UUID()
         capture?.setDirect(enabled)
         recognition?.setDirect(enabled)
@@ -373,6 +454,12 @@ final class VoiceEngine {
         validationLimit?.cancel();validationLimit=nil
         validation?.cancel();validation=nil
         micOnly = false
+        microphoneEnabled = false
+        microphoneTransition = nil
+        microphoneEpoch = UUID()
+        if hasApplicationAudio { onApplicationLevel?(0) }
+        hasApplicationAudio = false
+        reportFailure = nil
         monitor?.cancel()
         monitor = nil
         recognition?.stop()

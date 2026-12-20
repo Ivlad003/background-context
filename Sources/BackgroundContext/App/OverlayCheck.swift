@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 extension InterfaceCheck {
-    func clickButton(_ label:String, panel:FloatingPanel, host:NSHostingView<PanelView>, model:Assistant) throws {
+    func clickButton(_ label:String, panel:NSWindow, host:NSView, model:Assistant) throws {
             guard let rect = model.checkFrames?[label], rect.width > 0, rect.height > 0 else {
                 throw UIError("Missing synthetic panel button \(label)")
             }

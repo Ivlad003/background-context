@@ -35,6 +35,7 @@ type Snapshot struct {
 	Items   []Task `json:"tasks"`
 }
 type Hub struct {
+	hooks                              *webhookInbox
 	mu                                 sync.Mutex
 	file                               string
 	data                               Snapshot
@@ -258,6 +259,9 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var ids []int64
 	var err error
 	switch r.URL.Path {
+	case "/webhook":
+		h.webhook(w, r)
+		return
 	case "/mcp":
 		if !present("Bearer "+h.token, r.Header.Get("Authorization")) || h.token == "" {
 			unauth()
@@ -325,7 +329,9 @@ BC_TELEGRAM_PAIR_CODE=%s
 BC_CHAT_ID=
 BC_USER_ID=
 BC_PLAUD_TOKEN=%s
-`, generate(), generate(), generate()[:32], generate())
+BC_WEBHOOK_TOKEN=%s
+BC_WEBHOOK_PROJECTS=
+`, generate(), generate(), generate()[:32], generate(), generate())
 		if err != nil || f.Close() != nil {
 			log.Fatal("write .env")
 		}
@@ -349,6 +355,9 @@ BC_PLAUD_TOKEN=%s
 	h.plaud = os.Getenv("BC_PLAUD_TOKEN")
 	h.chat = os.Getenv("BC_CHAT_ID")
 	h.user = os.Getenv("BC_USER_ID")
+	if err = h.configureWebhooks(os.Getenv("BC_WEBHOOK_TOKEN"), os.Getenv("BC_WEBHOOK_PROJECTS"), os.Getenv("BC_TELEGRAM_BOT_TOKEN"), os.Getenv("BC_TELEGRAM_PAIR_CODE")); err != nil {
+		log.Fatal(err)
+	}
 	if h.chat == "" || h.user == "" {
 		h.telegram = ""
 	}

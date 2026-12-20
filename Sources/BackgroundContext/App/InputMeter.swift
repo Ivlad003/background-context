@@ -16,7 +16,7 @@ extension Assistant {
 
     /// Local level meter. Never constructs a recognizer, encoder or network client.
     func measureInput() {
-        guard voiceRoom,!continuous,!interfaceOnly,!active,!busy,!loadingVoice,!locked else {return}
+        guard !microphoneOff,voiceRoom,!continuous,!interfaceOnly,!active,!busy,!loadingVoice,!locked else {return}
         let auth=AVCaptureDevice.authorizationStatus(for:.audio)
         guard auth == .authorized else {
             if auth == .notDetermined {
@@ -89,7 +89,7 @@ struct RoomMic:View {
                 TimelineView(.periodic(from:.now,by:0.12)) { _ in
                     ProgressView(value:app.signal.power).frame(width:70).tint(.mint).accessibilityLabel("Рівень входу")
                 }
-            } else {
+            } else if !app.microphoneOff {
                 Button("Перевірити вхід"){app.measureInput()}.buttonStyle(.plain).foregroundStyle(.mint)
                     .disabled(app.continuous || app.active || app.busy || app.loadingVoice).help(AVCaptureDevice.authorizationStatus(for:.audio) == .authorized ?
                         "Доступ дозволено. Лише рівень сигналу, без розпізнавання." : "Потрібен дозвіл macOS на мікрофон. Перевірка без розпізнавання.")
