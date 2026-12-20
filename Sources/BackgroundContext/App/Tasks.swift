@@ -18,6 +18,11 @@ extension Assistant {
             card.worker = .brief
             card.reason = isLocal ? "Локальний огляд не звертається до зовнішніх сервісів." : "Введіть мету для рекомендації."
         } else {
+            if let worker=project?.preferredWorker,worker.isInstalled {
+                card.worker = .cli(worker)
+                card.reason = "Вибрано в налаштуваннях проєкту."
+                return
+            }
             let suggestion = AgentService.recommend(card.goal)
             card.worker = .cli(suggestion.agent)
             card.reason = suggestion.reason

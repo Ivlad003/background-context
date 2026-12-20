@@ -69,6 +69,39 @@ struct RouteTests {
         try await LoopTests().wait{log.list.contains("stop slow") && log.list.contains("stop system")}
         #expect(!app.active && !app.continuous && app.prefs.audio.micUID==nil && !app.switchingMic)
     }
+    @Test func selectedUSBDeviceKeepsItsOwnClock() throws {
+        let log=Events()
+        let first=VoiceCapture(microphone:TestInput(log))
+        let next=VoiceCapture(microphone:TestInput(log))
+        var settings=AudioSettings()
+        settings.micUID="USB 48k"
+        try first.start(settings:settings,includeSystem:false)
+        #expect(try first.read().0.count==640)
+        settings.micUID="Bluetooth 24k"
+        try next.start(settings:settings,includeSystem:false)
+        first.adoptMicrophone(from:next)
+        #expect(log.list==["start USB 48k","start Bluetooth 24k","stop USB 48k"])
+        #expect(try first.read().1.isEmpty)
+        first.stop()
+        #expect(log.list.last=="stop Bluetooth 24k")
+        for (rate,channels) in [(48000,4),(24000,1)] {
+            let ring=VoiceRing(rate:Double(rate))
+            var data=Array(repeating:Float(-1),count:rate/10*channels)
+            for index in stride(from:0,to:data.count,by:channels) { data[index]=0.25 }
+            data.withUnsafeBufferPointer{ring.append($0.baseAddress!,count:rate/10,stride:channels)}
+            let converted=ring.drain()
+            #expect(converted.count==1600 && converted.allSatisfy { abs($0-0.25)<0.0001 })
+        }
+    }
+    @Test func diagnosticNeverReturnsAudio() {
+        let ring=VoiceRing(rate:48000,presenceOnly:true)
+        var sample:Float=0.91
+        ring.append(&sample,count:1,stride:1)
+        #expect(ring.drain()==[0] && ring.drain().isEmpty)
+        ring.reset(enabled:false)
+        ring.append(&sample,count:1,stride:1)
+        #expect(ring.drain().isEmpty)
+    }
     @Test func meetingSurvivesMicrophoneChange() async throws {
         let demo=try ReleaseTests.Demo();defer{demo.remove()}
         let log=Events(),app=make(demo,log)

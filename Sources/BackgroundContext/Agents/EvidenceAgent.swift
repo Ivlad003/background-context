@@ -4,7 +4,7 @@ import Darwin
 enum EvidenceAgent:String,CaseIterable,Identifiable {
     case claude="Claude Code", codex="Codex", antigravity="Antigravity"
     var id:String {rawValue}
-    static var agy:URL { FileManager.default.homeDirectoryForCurrentUser.appending(path:".local/bin/agy") }
+    static var agy:URL {LocalAgent.antigravity.executable ?? FileManager.default.homeDirectoryForCurrentUser.appending(path:".local/bin/agy")}
     var available:Bool {
         switch self {
         case .codex:return LocalAgent.codex.isInstalled
@@ -14,7 +14,7 @@ enum EvidenceAgent:String,CaseIterable,Identifiable {
     }
     func run(_ prompt:String,mode:ProcessingMode) async throws -> String {
         guard mode == .online else { throw AgentError.offline }
-        guard prompt.utf8.count<48000, !prompt.trimmed.isEmpty else { throw AgentError.tooLarge }
+        guard prompt.utf8.count <= (self == .codex ? 47_999 : 256_000), !prompt.trimmed.isEmpty else { throw AgentError.tooLarge }
         try Task.checkCancellation()
         if self == .codex {
             return try await AgentService.run(prompt,agent:.codex,root:nil,mode:mode,access:.assistant,confirmed:false)
@@ -33,6 +33,7 @@ enum EvidenceAgent:String,CaseIterable,Identifiable {
         if self == .claude {
             guard let bin=LocalAgent.claude.executable,SourceTransport.signed(bin,id:"com.anthropic.claude-code",team:"Q6L2SF6YDW")
             else {throw AgentError.unavailable}
+            env["CLAUDE_CODE_TMPDIR"]=temp.path
             proc.executableURL=bin
             proc.arguments=try LocalAgent.claude.arguments(access:.assistant,executable:bin)+["--disable-slash-commands"]
         } else {

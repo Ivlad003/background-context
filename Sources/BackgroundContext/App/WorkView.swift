@@ -50,6 +50,8 @@ struct EditorView: View {
         case .unassigned: return "Виберіть виконавця для цієї задачі."
         case .acp(let adapter): return adapter.unavailableReason ?? "Нова сесія ACP у \(project.path). Агент може отримати дані проєкту та змінити його файли в межах підтвердженої задачі."
         case .brief: return "Застосунок підбере збіги в локальних файлах і збереже огляд у картці."
+        case .cli(let cli) where !cli.canEditFiles:
+            return "Виконавець отримає текст картки без доступу до папки та поверне текстову відповідь."
         case .cli: return "Агент отримає картку й доступ на зміну файлів у \(project.path). Може передавати дані своєму провайдеру."
         case let .harness(id,_):
             guard let (binding,server)=project.harness(id) else {return "Підключення недоступне. Перевірте дозволи в налаштуваннях."}

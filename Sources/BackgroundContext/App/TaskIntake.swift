@@ -62,9 +62,12 @@ enum TaskIntake {
     }
     static func worker(_ alias:String?,p:Project)->Worker {
         guard let alias,!p.manualWorker else {return .unassigned}
-        if let local=LocalAgent(rawValue:alias.lowercased()){return .cli(local)}
+        let name=alias.lowercased()
+        if let h=p.harnesses?.first(where:{$0.name.lowercased()==name}) {
+            return p.harness(h.id) != nil ? .harness(h.id,h.name) : .unassigned
+        }
+        if let local=LocalAgent(rawValue:["agy":"antigravity","claude-code":"claude","kiro-cli":"kiro"][name] ?? name) {return .cli(local)}
         if alias.lowercased()=="cursor-acp" {return .acp(.cursor)}
-        if let h=p.harnesses?.first(where:{$0.name.lowercased()==alias.lowercased()}),p.harness(h.id) != nil {return .harness(h.id,h.name)}
         return .unassigned
     }
     static func insert(_ rows:[InboxPage.Entry],namespace:String,p:inout Project)->Int {

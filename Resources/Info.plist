@@ -5,8 +5,16 @@
     <key>CFBundleDisplayName</key><string>Background Context</string>
     <key>CFBundleExecutable</key><string>BackgroundContext</string>
     <key>CFBundleIdentifier</key><string>app.background-context.mac</string>
-    <key>CFBundleVersion</key><string>18</string>
-    <key>CFBundleShortVersionString</key><string>0.12.0</string>
+    <key>CFBundleVersion</key><string>19</string>
+    <key>CFBundleShortVersionString</key><string>0.13.0</string>
+    <key>SUFeedURL</key><string>https://github.com/Ivlad003/background-context/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>BvKVrv4uAHcwvjnLuiZGv2C813FvMOJNVg4hWSXdsP8=</string>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUAutomaticallyUpdate</key><true/>
+    <key>SUScheduledCheckInterval</key><integer>86400</integer>
+    <key>SUEnableSystemProfiling</key><false/>
     <key>NSCalendarsFullAccessUsageDescription</key><string>За вашим запитом показати сьогоднішні події на цьому Mac для підготовки до зустрічей. Застосунок не редагує календар.</string>
     <key>CFBundleDevelopmentRegion</key><string>uk</string>
     <key>CFBundlePackageType</key><string>APPL</string>

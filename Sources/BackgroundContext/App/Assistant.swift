@@ -9,6 +9,11 @@ enum SettingsPage: String, CaseIterable {
 
 @MainActor
 final class Assistant: ObservableObject {
+    let updates=UpdateService()
+    @Published var probing:LocalAgent?
+    @Published var connectionReport:[LocalAgent:String]=[:]
+    var connectionTask:Task<Void,Never>?
+    var chatAgent:LocalAgent {project?.agent ?? prefs.defaultAgent ?? .codex}
     @Published var prefs: Preferences {
         didSet {
             if layout == .pet && oldValue.petSize != prefs.petSize {resize?()}
@@ -256,7 +261,7 @@ final class Assistant: ObservableObject {
         }
         if let id = prefs.projects.first(where: { $0.path == path.path })?.id { select(id); return }
         var p = Project(path: path.path)
-        p.agent = LocalAgent.allCases.first { $0.isInstalled && $0.supportsAssistant } ?? .codex
+        p.agent = prefs.defaultAgent ?? LocalAgent.allCases.first { $0.isInstalled && $0.supportsAssistant && $0 != .cli } ?? .codex
         prefs.projects.append(p)
         select(p.id)
     }
@@ -301,6 +306,8 @@ final class Assistant: ObservableObject {
         suggested = known.count == 1 && known.first?.id != prefs.selected ? known.first?.id : nil
     }
     func clearSession() {
+        cancelConnection()
+        connectionReport=[:]
         meetingReview = nil
         meetingReviewVisible = false
         resetBriefing()
@@ -455,6 +462,7 @@ final class Assistant: ObservableObject {
             } catch {
                 guard !Task.isCancelled, self.microphoneID == token else { return }
                 self.stop(); self.notice = error.localizedDescription
+                self.refreshRoutes()
             }
         }
     }
@@ -664,7 +672,7 @@ final class Assistant: ObservableObject {
                 if let image {
                     response = try await self.voice.analyzeFrame(image.jpeg,prompt:prompt,mode:mode,settings:settings)
                 } else if !extractsOnly && !privateWindow && !privateSource && !missingDiscussion && !noVisibleText {
-                    switch Route.answer(voice: byVoice, mode: mode, agent: p?.agent ?? .codex) {
+                    switch Route.answer(voice: byVoice, mode: mode, agent: p?.agent ?? self.prefs.defaultAgent ?? .codex) {
                     case .local, .voiceCloud:
                         response = try await self.calls.analyze(self.voice,prompt,mode,settings)
                     case .installed(let agent):
@@ -700,7 +708,7 @@ final class Assistant: ObservableObject {
                        (current.indices.contains(i) && current[i]==matched[i]) || self.canOfferOnce(matched[i])
                    }) {
                     self.badge="Звіряю твердження з джерелами…"
-                    let check=try? await self.calls.agent(audit,p?.agent ?? .codex,nil,mode,.assistant,false)
+                    let check=try? await self.calls.agent(audit,p?.agent ?? self.prefs.defaultAgent ?? .codex,nil,mode,.assistant,false)
                     guard !Task.isCancelled else {return}
                     self.badge=""
                     let blocked=await ContextPolicy.recheck(self.pastPaths+matched.map(\.location),project:p?.url)

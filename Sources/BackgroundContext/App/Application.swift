@@ -12,6 +12,37 @@ struct BackgroundContextApp {
             print("Microphone",state == .authorized ? "authorized" : state == .notDetermined ? "notDetermined" : "denied or restricted")
             return
         }
+        if Array(CommandLine.arguments.dropFirst()) == ["--check-audio-buffers"] {
+            // Explicit terminal diagnostic. No sample reads, speech processing, uploads or profile writes.
+            guard isatty(STDIN_FILENO)==1,Bundle.main.bundleIdentifier=="app.background-context.mac",
+                  AVCaptureDevice.authorizationStatus(for:.audio) == .authorized else {exit(2)}
+            _ = NSApplication.shared
+            DispatchQueue.global(qos:.userInitiated).async {
+                let capture=VoiceCapture(presenceOnly:true)
+                do {
+                    let prefs=try Archive().read()
+                    try capture.start(settings:prefs.audio,includeSystem:prefs.includeSystem)
+                    var mic=false,system=false
+                    for _ in 0..<40 {
+                        Thread.sleep(forTimeInterval:0.1)
+                        let buffers=try capture.read()
+                        mic = mic || !buffers.0.isEmpty
+                        system = system || !buffers.1.isEmpty
+                        if mic && (!prefs.includeSystem || system) {break}
+                    }
+                    capture.stop()
+                    print("Input buffers",mic,"app audio requested",prefs.includeSystem,"app buffers",system)
+                    exit(mic && (!prefs.includeSystem || system) ? 0:3)
+                } catch {
+                    capture.stop()
+                    print(error.localizedDescription)
+                    exit(1)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now()+15) {exit(4)}
+            RunLoop.main.run()
+            return
+        }
         if Array(CommandLine.arguments.dropFirst()) == ["--mcp-stdio"] {
             do { try LocalMCPTransport.stdio() }
             catch {
@@ -20,6 +51,16 @@ struct BackgroundContextApp {
             }
             return
         }
+        #if canImport(Sparkle)
+        if Array(CommandLine.arguments.dropFirst()) == ["--sparkle-probe"] {
+            let service=UpdateService()
+            let application=NSApplication.shared
+            application.setActivationPolicy(.accessory)
+            DispatchQueue.main.async {service.start(probe:true)}
+            withExtendedLifetime(service) {application.run()}
+            return
+        }
+        #endif
         let launch = LaunchPolicy.resolve(id:Bundle.main.bundleIdentifier,
             executable:Bundle.main.executableURL?.lastPathComponent ?? "",arguments:CommandLine.arguments)
         guard launch != .refuse else { return }
@@ -158,6 +199,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             Task { await inspector.run(panel: panel, host: hosting, model: model) }
             return
         }
+        model.updates.start(model)
         registerShortcut()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(switchedApp(_:)),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
@@ -222,6 +264,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         statusMenu.addItem(.separator())
         clickThroughItem = entry("Пропускати кліки крізь текст", #selector(toggleCaptionClicks))
         entry("Налаштування…", #selector(settings))
+        entry("Перевірити оновлення…", #selector(checkForUpdates))
         entry("Вийти", #selector(quit))
         item?.menu = statusMenu
         syncMenu()
@@ -289,6 +332,14 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     @objc private func endWindow() { assistant.stopWindow() }
     @objc private func stopAudio() {
         if assistant.voiceRoom && (assistant.active || assistant.continuous) { assistant.toggleTurn() } else { assistant.stop() }
+    }
+    @objc private func checkForUpdates() {
+        if let reason=assistant.updates.blockReason {
+            let alert=NSAlert()
+            alert.messageText="Background Context · "+UpdateService.version
+            alert.informativeText=reason
+            alert.runModal()
+        } else {assistant.updates.check()}
     }
     @objc private func quit() { NSApp.terminate(nil) }
 }

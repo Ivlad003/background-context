@@ -10,9 +10,11 @@ final class VoiceRing: @unchecked Sendable {
     private var enabled = true
     private let rate: Double
 
-    init(rate: Double) {
+    private let presenceOnly: Bool
+    init(rate: Double, presenceOnly: Bool = false) {
+        self.presenceOnly=presenceOnly
         self.rate = rate
-        samples = Array(repeating: 0, count: Int(rate * 3))
+        samples = Array(repeating: 0, count: presenceOnly ? 0 : Int(rate * 3))
         resampler = VoiceResampler(rate: rate)
     }
 
@@ -20,6 +22,7 @@ final class VoiceRing: @unchecked Sendable {
         guard stride > 0, lock.try() else { return }
         defer { lock.unlock() }
         guard enabled else { return }
+        if presenceOnly { if count > 0 {used=1}; return }
         for index in 0..<min(count, samples.count - used) {
             samples[used] = buffer[index * stride]
             used += 1
@@ -39,9 +42,10 @@ final class VoiceRing: @unchecked Sendable {
     func drain() -> [Float] {
         let batch = lock.withLock {
             defer { used = 0 }
+            if presenceOnly {return used > 0 ? [Float.zero] : []}
             return Array(samples.prefix(used))
         }
-        return resampler.convert(batch)
+        return presenceOnly ? batch : resampler.convert(batch)
     }
 }
 

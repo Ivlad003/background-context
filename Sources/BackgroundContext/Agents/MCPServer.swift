@@ -109,6 +109,10 @@ private struct AgentCredential {
 }
 
 extension AgentService {
+    fileprivate static var kiroKey:AgentCredential {AgentCredential(account:"kiro",scope:"KIRO_API_KEY")}
+    static var hasKiroKey:Bool {kiroKey.exists}
+    static func setKiroKey(_ value:String)throws {try kiroKey.set(value)}
+    static func kiroAPIKey() throws -> String? {try kiroKey.get()}
     private static var cursorKey: AgentCredential { AgentCredential(account: "cursor", scope: "CURSOR_API_KEY") }
     static var hasCursorKey: Bool { cursorKey.exists }
     static func setCursorKey(_ value: String) throws { try cursorKey.set(value) }

@@ -22,7 +22,11 @@ TEMP="$(mktemp -d "${TMPDIR:-/tmp}/background-context.XXXXXX")"
 trap 'rm -rf "$TEMP"' EXIT
 STAGE="$TEMP/Background Context.app"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources" "$TEMP/Icon.iconset"
-swiftc -swift-version 5 -target "$(uname -m)-apple-macos15.0" -parse-as-library \
+sparkle="$(bash Scripts/sparkle.sh)"
+mkdir -p "$STAGE/Contents/Frameworks"
+ditto --noextattr --norsrc "$sparkle/Sparkle.framework" "$STAGE/Contents/Frameworks/Sparkle.framework"
+cp -X "$sparkle/LICENSE" "$STAGE/Contents/Resources/Sparkle-LICENSE.txt"
+swiftc -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks -swift-version 5 -target "$(uname -m)-apple-macos15.0" -parse-as-library \
   -file-prefix-map "$PWD=." -debug-prefix-map "$PWD=." -whole-module-optimization -O -module-name BackgroundContext \
   Sources/BackgroundContext/Shared.swift Sources/BackgroundContext/*/*.swift \
   -o "$STAGE/Contents/MacOS/BackgroundContext"
@@ -43,7 +47,7 @@ mkdir -p "$STAGE/Contents/Resources/Examples"
 cp -X Examples/glossary.json Examples/SKILL.md "$STAGE/Contents/Resources/Examples/"
 plutil -lint "$STAGE/Contents/Info.plist" Resources/Audio.entitlements
 /usr/bin/xattr -cr "$STAGE"
-codesign --force --options runtime --timestamp=none --sign - --entitlements Resources/Audio.entitlements "$STAGE"
+bash Scripts/sign-mac.sh "$STAGE"
 codesign --verify --deep --strict "$STAGE"
 if [[ "${1:-}" == "--stage" || "${1:-}" == "--export" ]]; then
   [[ ! -e "$APP" && ! -L "$APP" ]] || exit 1
@@ -59,6 +63,10 @@ fi
 if ! mv "$STAGE" "$APP"; then
   if test -d "$TEMP/previous.app"; then mv "$TEMP/previous.app" "$APP"; fi
   exit 1
+fi
+# Cloud-synced folders can add FinderInfo when the finished bundle is moved.
+if [[ "${1:-}" == "--export" ]]; then
+  xattr -d com.apple.FinderInfo "$APP" 2>/dev/null || true
 fi
 codesign --verify --deep --strict "$APP"
 echo "$APP"

@@ -451,7 +451,7 @@ struct ChatView: View {
                 .background(Color(nsColor:.textBackgroundColor).opacity(0.82), in:RoundedRectangle(cornerRadius:17))
                 .overlay(RoundedRectangle(cornerRadius:17).strokeBorder(focused ? Color.lagoon : .secondary.opacity(0.27)).allowsHitTesting(false))
             HStack {
-                Text(model.isLocal ? "Whisper · Ollama" : (model.listening ? "Запит і репліки → " : "Голос → OpenRouter  ·  Чат → ") + (model.project?.agent.title ?? "Codex")).lineLimit(1)
+                Text(model.isLocal ? "Whisper · Ollama" : (model.listening ? "Запит і репліки → " : "Голос → OpenRouter  ·  Чат → ") + (model.chatAgent.title)).lineLimit(1)
                 Spacer()
                 Text(model.shortcutAvailable ? "⌃⌥Пробіл" : "Меню")
             }.font(.system(size:11)).foregroundStyle(.secondary).padding(.horizontal,4)

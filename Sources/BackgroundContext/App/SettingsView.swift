@@ -90,14 +90,12 @@ struct SettingsView: View {
                         } else {
                             info("Для серверів задач Multica виберіть папку проєкту.")
                         }
-                    } else if let p = model.project {
-                        Label(p.name,systemImage:"pin.fill").font(.headline)
-                        switch page {
-                        case .agents:
-                            HarnessSettings(app:model,p:p).id(p.id)
+                    } else if page == .agents {
+                        QuickAgents(model:model)
+                        if let p=model.project {
                             agents
-                        default: EmptyView()
-                        }
+                            HarnessSettings(app:model,p:p).id(p.id)
+                        } else {ProjectChooser(model:model)}
                     } else {
                         Text("Для цих налаштувань потрібна папка проєкту.")
                         ProjectChooser(model:model)
@@ -105,6 +103,7 @@ struct SettingsView: View {
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(.bottom,14).padding(.horizontal,2)
             }.scrollIndicators(.visible).id(page)
             }
+            UpdateControls(service:model.updates,model:model)
         }.padding(.horizontal,16)
     }
     func sectionBar(_ pages: [SettingsPage]) -> some View {
@@ -247,23 +246,8 @@ struct SettingsView: View {
         }.disabled(model.sourceWait != nil)
     }
     @ViewBuilder var agents: some View {
-        Picker("Текстовий чат",selection:model.projectBinding(\.agent,fallback:.codex)) {
-            ForEach(LocalAgent.allCases.filter(\.supportsAssistant)) { agent in Text(agent.title).tag(agent) }
-        }.disabled(model.locked || model.isLocal)
-        ForEach(LocalAgent.allCases) { agent in
-            HStack {
-                Image(systemName:agent.isInstalled ? "checkmark.circle.fill" : "questionmark.circle").foregroundStyle(agent.isInstalled ? Color.lagoon : .secondary)
-                Text(agent.title)
-                Spacer()
-                Text(agent.isInstalled ? (agent.supportsAssistant ? "Чат і задачі" : "Лише задачі") : "Не знайдено").foregroundStyle(.secondary)
-            }
-        }
-        info("CLI працює на цьому Mac, але обробка може бути хмарною. У чаті інструменти запису й оболонка вимкнені.")
-        Divider()
         Toggle("Обирати виконавця вручну",isOn:model.projectBinding(\.manualWorker,fallback:false)).disabled(model.locked)
         info("Без цієї опції застосунок пропонує виконавця. Запуск завжди потребує підтвердження.")
         ACPSettingsView(model:model)
-        Text("Cursor · ключ для ізольованого запуску").font(.headline)
-        KeyEditor(label:"CURSOR_API_KEY",exists:{AgentService.hasCursorKey},save:AgentService.setCursorKey).disabled(model.isLocal || model.locked)
     }
 }

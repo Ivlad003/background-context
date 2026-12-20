@@ -30,16 +30,32 @@ enum AgentError: LocalizedError, Equatable {
 }
 
 enum LocalAgent: String, CaseIterable, Codable, Identifiable, Sendable {
-    case codex, claude, cursor
+    case codex, claude, kiro, antigravity, cursor, cli
     var id: String { rawValue }
     var title: String {
         switch self {
         case .codex: "Codex"
         case .claude: "Claude Code"
-        case .cursor: "Cursor"
+        case .cursor: "Cursor CLI"
+        case .kiro: "Kiro CLI"
+        case .antigravity: "Antigravity CLI"
+        case .cli: "Власний CLI"
         }
     }
     var supportsAssistant: Bool { self != .cursor }
+    var canEditFiles: Bool { self == .codex || self == .claude || self == .cursor }
+    var setup: URL? {
+        let url:String
+        switch self {
+        case .codex: url="https://developers.openai.com/codex/cli/"
+        case .claude: url="https://code.claude.com/docs/en/quickstart"
+        case .kiro: url="https://kiro.dev/cli/"
+        case .antigravity: url="https://antigravity.google/cli"
+        case .cursor: url="https://cursor.com/cli"
+        case .cli: return nil
+        }
+        return URL(string:url)
+    }
     var isInstalled: Bool { executable != nil && FileManager.default.isExecutableFile(atPath: "/usr/bin/sandbox-exec") }
 
     // Finder-launched apps have a minimal PATH. Never resolve commands from the selected project.
@@ -52,6 +68,9 @@ enum LocalAgent: String, CaseIterable, Codable, Identifiable, Sendable {
             paths = ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
                      "/Applications/Codex.app/Contents/Resources/codex"] + dirs.map { $0 + "/codex" }
         case .claude: paths = dirs.map { $0 + "/claude" }
+        case .antigravity: paths = dirs.map { $0 + "/agy" }
+        case .kiro: paths = dirs.map { $0 + "/kiro-cli" } + ["/Applications/Kiro CLI.app/Contents/MacOS/kiro-cli"]
+        case .cli: return CommandProfile.current?.binary
         case .cursor:
             paths = dirs.map { $0 + "/cursor-agent" } + [home + "/.local/bin/agent",
                 home + "/Library/Application Support/Cursor/User/globalStorage/anysphere.cursor-agent-worker/agent-cli/.local/bin/cursor-agent"]
@@ -89,6 +108,11 @@ enum LocalAgent: String, CaseIterable, Codable, Identifiable, Sendable {
                     "--no-session-persistence", "--permission-mode", writes ? "acceptEdits" : "dontAsk",
                     "--permission-prompts", "none", "--tools", writes ? "Read,Edit,Write,Glob,Grep" : "",
                     "--output-format", "text"]
+        case .kiro:
+            return ["chat","--v3","--no-interactive","--trust-tools=","--workspace-trust=untrusted","--output-format","text"]
+        case .antigravity:
+            throw AgentError.invalidConfig // Uses the separate signed stream-json adapter.
+        case .cli: return []
         case .cursor:
             return ["--disable-sigusr1", "--use-system-ca", executable.deletingLastPathComponent().path + "/index.js",
                     "--print", "--sandbox", "enabled", "--output-format", "text"]
@@ -121,10 +145,17 @@ enum AgentService {
         guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AgentError.empty }
         guard prompt.utf8.count <= 256_000 else { throw AgentError.tooLarge }
         guard let binary = agent.executable, agent.isInstalled else { throw AgentError.unavailable }
-        let arguments = try agent.arguments(access: access, executable: binary)
-        let key = agent == .cursor ? try cursorAPIKey() : nil
+        if agent == .antigravity {return try await EvidenceAgent.antigravity.run(prompt,mode:mode)}
+        // Claude Code's native Keychain sign-in is unavailable inside sandbox-exec.
+        // Use the existing signed, tool-free reader only for chat. Never retry an edit outside the sandbox.
+        if agent == .claude, access == .assistant {return try await EvidenceAgent.claude.run(prompt,mode:mode)}
+        if agent == .kiro, !SourceTransport.signed(binary,id:"kiro-cli-chat",team:"94KV3E626L") {throw AgentError.unavailable}
+        if agent == .cli {try CommandProfile.verify(binary)}
+        let effective:AccessMode = agent.canEditFiles ? access : .assistant
+        let arguments = try agent.arguments(access: effective, executable: binary)
+        let key = agent == .cursor ? try cursorAPIKey() : agent == .kiro ? try kiroAPIKey() : nil
         if agent == .cursor && key == nil { throw AgentError.cursorKey }
-        return try await AgentRunner().run(binary: binary, arguments: arguments, agent: agent, root: root,
-                                           access: access, input: Data(prompt.utf8), cursorKey: key)
+        return try await AgentRunner().run(binary: binary, arguments: arguments, agent: agent, root: agent.canEditFiles ? root : nil,
+                                           access: effective, input: Data(prompt.utf8), cursorKey: key)
     }
 }

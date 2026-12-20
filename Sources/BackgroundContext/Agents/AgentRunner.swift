@@ -38,6 +38,16 @@ struct AgentRunner {
             """
         case .claude:
             rules += "\n(allow file-read* (literal (string-append (param \"HOME\") \"/.claude.json\")))"
+        case .antigravity, .cli: break
+        case .kiro:
+            // Access only Kiro's own sign-in database. Never inherit agent hooks or workspace settings.
+            rules += """
+
+            (allow file-read* file-write*
+              (literal (string-append (param "HOME") "/Library/Application Support/kiro-cli/data.sqlite3"))
+              (literal (string-append (param "HOME") "/Library/Application Support/kiro-cli/data.sqlite3-wal"))
+              (literal (string-append (param "HOME") "/Library/Application Support/kiro-cli/data.sqlite3-shm")))
+            """
         case .cursor:
             rules += "\n(allow file-read* (subpath (param \"RUNTIME\")))"
         }
@@ -98,8 +108,24 @@ struct AgentRunner {
             environment["CODEX_SQLITE_HOME"] = temp.path
             environment["CODEX_LOG_DIR"] = temp.path
         case .claude:
+            environment["CLAUDE_CODE_TMPDIR"]=temp.path
             environment["DISABLE_AUTOUPDATER"] = "1"
             environment["DISABLE_TELEMETRY"] = "1"
+        case .antigravity: throw AgentError.invalidConfig
+        case .cli:
+            environment["HOME"]=temp.path
+            environment["CFFIXED_USER_HOME"]=temp.path
+        case .kiro:
+            environment["HOME"]=temp.path
+            environment["KIRO_API_KEY"]=cursorKey
+            environment["CFFIXED_USER_HOME"]=temp.path
+            let relative="Library/Application Support/kiro-cli"
+            let directory=temp.appending(path:relative)
+            try files.createDirectory(at:directory,withIntermediateDirectories:true)
+            let original=home.appending(path:relative).appending(path:"data.sqlite3")
+            if cursorKey==nil && files.fileExists(atPath:original.path) && original.resolvingSymlinksInPath().path==original.path {
+                try files.createSymbolicLink(at:directory.appending(path:"data.sqlite3"),withDestinationURL:original)
+            }
         case .cursor:
             environment["CURSOR_INVOKED_AS"] = "cursor-agent"
             environment["CURSOR_API_KEY"] = cursorKey

@@ -116,6 +116,7 @@ struct Project: Identifiable, Codable {
     var tasks = [WorkCard]()
     var notes = [ProjectNote]()
     var agent: LocalAgent = .codex
+    var preferredWorker: LocalAgent?
     func duplicate(of task: WorkCard) -> Bool {
         tasks.contains { $0.id != task.id && $0.key == task.key && $0.state != .failed }
     }
@@ -130,6 +131,7 @@ struct Project: Identifiable, Codable {
     }
 }
 struct Preferences: Codable {
+    var defaultAgent:LocalAgent?
     var petStyle:PetStyle?
     var petSize:PetSize?
     var petPrivate:Bool?

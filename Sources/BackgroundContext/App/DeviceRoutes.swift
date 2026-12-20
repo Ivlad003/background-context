@@ -25,6 +25,7 @@ extension Assistant {
             // During processing, playback or pause there is no open input.
             // The next turn will resolve the chosen UID without unmuting.
             prefs.audio.micUID=uid;inputLabel="";routeError=""
+            if notice == VoiceIssue.microphoneUnavailable.localizedDescription {notice=""}
             return
         }
         let token=microphoneID

@@ -4,6 +4,8 @@ import CoreAudio
 /// Single-input mode. Use the existing HAL stream as-is. In particular do not
 /// ask AVAudioEngine to renegotiate the duplex Bluetooth format during a call.
 final class RoomInput: VoiceInput {
+    private let presenceOnly:Bool
+    init(presenceOnly:Bool = false) {self.presenceOnly=presenceOnly}
     private let io = DispatchQueue(label:"app.background-context.room.input",qos:.userInteractive)
     private var device:VoiceDevices.Microphone?
     private var callback:AudioDeviceIOProcID?
@@ -27,7 +29,7 @@ final class RoomInput: VoiceInput {
         let spec=try format(mic.id)
         device=mic;rate=spec.mSampleRate
         label="\(mic.name) · \(Int(rate)) Гц · канал 1"
-        let samples=VoiceRing(rate:rate)
+        let samples=VoiceRing(rate:rate,presenceOnly:presenceOnly)
         ring=samples
         let status=AudioDeviceCreateIOProcIDWithBlock(&callback,mic.id,io) { _,input,_,_,_ in
             guard input.pointee.mNumberBuffers>0 else {return}
@@ -37,7 +39,7 @@ final class RoomInput: VoiceInput {
             samples.append(bytes.assumingMemoryBound(to:Float.self),count:Int(buffer.mDataByteSize)/4/channels,stride:channels)
         }
         guard status==noErr,let callback,AudioDeviceStart(mic.id,callback)==noErr else {
-            stop();throw VoiceIssue.microphoneUnavailable
+            stop();throw VoiceIssue("Не вдалося відкрити \(mic.name). Перевірте підключення та доступ до мікрофона.")
         }
     }
     func read() throws -> ([Float],[Float]) {

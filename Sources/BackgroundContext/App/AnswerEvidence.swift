@@ -134,7 +134,7 @@ extension Assistant {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 guard !Task.isCancelled, token==session, answerPlan==nil else {continuation.resume(returning:nil);return}
-                answerPlan=AnswerPlan(question:question,agent:project?.agent.title ?? "Codex",hits:hits,meeting:meeting,prior:prior,
+                answerPlan=AnswerPlan(question:question,agent:chatAgent.title,hits:hits,meeting:meeting,prior:prior,
                                       selectable:selectable,choice:selection,render:render,finish:{continuation.resume(returning:$0)})
             }
         } onCancel: {

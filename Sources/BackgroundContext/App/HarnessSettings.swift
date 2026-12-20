@@ -76,7 +76,7 @@ struct HarnessSettings:View {
     func save(_ server:MCPServer) {
         let h=TaskHarness(name:label.trimmed,serverID:server.id,url:server.url,tool:tool,field:field.trimmed)
         guard h.valid,tools.contains(tool),server.allowWrite,
-              !["codex","claude","cursor","cursor-acp"].contains(h.name.lowercased()),
+              !(LocalAgent.allCases.map(\.rawValue)+["cursor-acp","agy","claude-code","kiro-cli"]).contains(h.name.lowercased()),
               !(p.harnesses ?? []).contains(where:{$0.name.lowercased()==h.name.lowercased()}) else {app.notice="Перевірте унікальну назву, інструмент і текстовий параметр.";return}
         app.editProject{$0.harnesses=($0.harnesses ?? [])+[h]}
         label="";tool=""

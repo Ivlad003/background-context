@@ -212,6 +212,7 @@ struct InterfaceCheck {
                 model.editor=nil
                 model.page = .work
                 try await capture("daily-inbox")
+                model.prefs.mode = .online
                 model.configuration = .agents
                 try await capture("daily-harness")
                 print("Context PASS: linked decisions, explicit resolution, preserved history")
