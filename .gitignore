@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+.models/
+dist/
+.swiftpm/
+*.env
+
+Server/data/
+Server/bin/
+Server/images/
+Server/bc-server

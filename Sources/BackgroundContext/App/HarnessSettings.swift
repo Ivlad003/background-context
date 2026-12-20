@@ -1,0 +1,100 @@
+import SwiftUI
+
+struct HarnessSettings:View {
+    @ObservedObject var app:Assistant
+    let p:Project
+    @PanelState private var selected:UUID?
+    @PanelState private var slug="personal"
+    @PanelState private var tools=[String]()
+    @PanelState private var fields=[String:[String]]()
+    @PanelState private var tool=""
+    @PanelState private var field="prompt"
+    @PanelState private var label=""
+    @PanelState private var loading=false
+    @PanelState private var query:Task<Void,Never>?
+    var current:MCPServer? {p.servers.first{$0.id==selected && $0.enabled && $0.isValidated && $0.allowRead}}
+    var body:some View {
+        VStack(alignment:.leading,spacing:9) {
+            Text("Вхідні задачі та виконавці").font(.headline)
+            Text("Прив’яжіть чернетки Telegram, PLAUD і MCP або додайте harness з одним текстовим параметром. Токен зберігається у В’язці ключів.").font(.caption).foregroundStyle(.secondary)
+            if let inbox=p.inbox {
+                Text("Скринька · "+inbox.project+" · "+inbox.url).font(.caption).textSelection(.enabled)
+                HStack{
+                    Button("Отримати чернетки"){app.pullInbox()}.disabled(app.isLocal)
+                    Button("Від’єднати"){app.editProject{$0.inbox=nil}}.buttonStyle(.link)
+                }
+            }
+            ForEach(p.harnesses ?? []){ h in
+                VStack(alignment:.leading,spacing:3) {
+                    HStack {
+                        Toggle(h.name,isOn:Binding(get:{h.enabled},set:{on in
+                            app.editProject{project in
+                                if let i=project.harnesses?.firstIndex(where:{$0.id==h.id}) {project.harnesses?[i].enabled=on}
+                            }
+                        }))
+                        Spacer()
+                        Button("Прибрати"){app.editProject{$0.harnesses?.removeAll{$0.id==h.id}}}.buttonStyle(.link)
+                    }
+                    Text(h.url+" · "+h.tool+"("+h.field+")").font(.caption).foregroundStyle(.secondary)
+                }.padding(7).background(Color.tintPanel,in:RoundedRectangle(cornerRadius:9))
+            }
+            DisclosureGroup("Підключити сервер або harness") {
+                VStack(alignment:.leading,spacing:7) {
+                    Button("Додати або перевірити адресу в MCP…"){app.configuration = .mcp}.buttonStyle(.link)
+                    Text("Увімкніть перевірений сервер і дозвольте читання. Для запуску задач через harness також потрібен запис.").font(.caption)
+                    Picker("Сервер",selection:$selected) {
+                        Text("Виберіть підключення").tag(nil as UUID?)
+                        ForEach(p.servers.filter{$0.isValidated && $0.enabled && $0.allowRead}){s in Text(s.name).tag(Optional(s.id))}
+                    }.onChange(of:selected){_,_ in tools=[];tool=""}
+                    if let server=current {
+                        Text(server.url).font(.caption).textSelection(.enabled)
+                        Button(loading ? "Перевіряю…" : "Отримати інструменти"){discover(server)}
+                        if tools.contains("bc_tasks") {
+                            TextField("BC_PROJECT",text:$slug)
+                            Button("Прив’язати вхідні задачі") {
+                                app.editProject{$0.inbox=InboxBinding(serverID:server.id,url:server.url,project:slug.trimmed)}
+                            }.disabled(!MCPClient.safeID(slug.trimmed) || MCPServer.sensitive(slug) || p.inbox != nil)
+                        }
+                        if !tools.isEmpty && server.allowWrite {
+                            TextField("Назва виконавця",text:$label)
+                            Picker("Інструмент",selection:$tool){
+                                Text("Виберіть").tag("")
+                                ForEach(tools.filter{!["bc_tasks","bc_plaud"].contains($0)},id:\.self){Text($0).tag($0)}
+                            }.onChange(of:tool){_,name in field=fields[name]?.first ?? "prompt"}
+                            if let options=fields[tool],!options.isEmpty {
+                                Picker("Текстове поле",selection:$field) {ForEach(options,id:\.self){Text($0).tag($0)}}
+                            } else { TextField("Назва поля, наприклад prompt",text:$field) }
+                            Button("Додати виконавця"){save(server)}.disabled(tool.isEmpty || label.trimmed.isEmpty)
+                        }
+                    }
+                }.disabled(app.isLocal || loading)
+            }
+            .onDisappear {query?.cancel();loading=false}
+            Divider()
+        }.disabled(app.locked || app.busy)
+    }
+    func save(_ server:MCPServer) {
+        let h=TaskHarness(name:label.trimmed,serverID:server.id,url:server.url,tool:tool,field:field.trimmed)
+        guard h.valid,tools.contains(tool),server.allowWrite,
+              !["codex","claude","cursor","cursor-acp"].contains(h.name.lowercased()),
+              !(p.harnesses ?? []).contains(where:{$0.name.lowercased()==h.name.lowercased()}) else {app.notice="Перевірте унікальну назву, інструмент і текстовий параметр.";return}
+        app.editProject{$0.harnesses=($0.harnesses ?? [])+[h]}
+        label="";tool=""
+    }
+    func discover(_ server:MCPServer) {
+        guard !app.isLocal,!app.interfaceOnly,!loading else {return}
+        loading=true;tools=[];tool=""
+        let session=app.session
+        query=Task { @MainActor in
+            defer {loading=false}
+            do {
+                let client=try MCPClient(server:server,mode:app.prefs.mode,action:.read)
+                let found=try await client.discover()
+                guard !Task.isCancelled,app.session==session,app.project?.id==p.id,!app.isLocal,app.project?.servers.contains(server)==true else {return}
+                fields=client.inputs
+                tools=found.filter{!MCPServer.sensitive($0) && ($0=="bc_tasks" || ($0 != "bc_plaud" && fields[$0]?.isEmpty != true))}
+                if tools.isEmpty {app.notice="Сервер не надав сумісних інструментів."}
+            } catch {if !Task.isCancelled {app.notice=error.localizedDescription}}
+        }
+    }
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "CheckoutPanel",
+    "ukrainian": "панель оформлення, чекаут панель",
+    "english": "checkout panel",
+    "explanation": "Форма підтвердження замовлення.",
+    "related": "OrderSummary, SubmitOrder"
+  },
+  {
+    "name": "DeliveryWindow",
+    "ukrainian": "вікно доставки, час доставки",
+    "english": "delivery window",
+    "explanation": "Доступний інтервал для доставки замовлення.",
+    "related": "DeliverySlot, Schedule"
+  }
+]

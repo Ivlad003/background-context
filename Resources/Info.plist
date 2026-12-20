@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleName</key><string>Background Context</string>
+    <key>CFBundleDisplayName</key><string>Background Context</string>
+    <key>CFBundleExecutable</key><string>BackgroundContext</string>
+    <key>CFBundleIdentifier</key><string>app.background-context.mac</string>
+    <key>CFBundleVersion</key><string>18</string>
+    <key>CFBundleShortVersionString</key><string>0.12.0</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>За вашим запитом показати сьогоднішні події на цьому Mac для підготовки до зустрічей. Застосунок не редагує календар.</string>
+    <key>CFBundleDevelopmentRegion</key><string>uk</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>CFBundleIconFile</key><string>Icon</string>
+    <key>LSUIElement</key><true/>
+    <key>LSMultipleInstancesProhibited</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Розпізнавання голосових запитань і коментарів після натискання кнопки слухання.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Розпізнавання звуку інших програм разом із мікрофоном, коли ви обрали цей режим і запустили слухання.</string>
+    <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+</dict></plist>

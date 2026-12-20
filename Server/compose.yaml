@@ -1,0 +1,18 @@
+services:
+  bc-server:
+    image: bc-server:0.12.0
+    build: .
+    env_file: .env
+    environment:
+      BC_DATA: /data
+      BC_ADDR: "0.0.0.0:8787"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - inbox:/data
+volumes:
+  inbox:
