@@ -99,15 +99,21 @@ extension Assistant {
         return "Діалог"
     }
     var petActionHelp:String {
-        if microphoneOff {return "Перейти до текстового чату"}
+        if petImporting || pickingFiles {return "Завершіть вибір файлу або імпорт персонажа."}
+        if microphoneOff {return "Відкрити текстовий чат. Мікрофон залишиться вимкненим."}
         if continuous {
-            if paused {return retryPhrase ? "Повторити перерване розпізнавання і продовжити" : "Unmute · Відновити діалог"}
+            if paused {return retryPhrase ? "Повторити перерване розпізнавання і продовжити" : "Увімкнути мікрофон і відновити діалог"}
             if roomExport != nil {return "Відкрити голосову панель для вибору озвучення"}
-            return "Mute · Вимкнути мікрофон і звук"
+            return "Призупинити діалог, вимкнути мікрофон і озвучення"
         }
-        if active {return "Перейти до чату"}
-        if busy || locked || loadingVoice {return "Показати панель"}
+        if active || busy || locked || loadingVoice || loadingFiles {return "Показати поточну дію на повній панелі"}
         return isLocal ? "Почати голосовий діалог на Mac" : "Почати діалог · Мікрофон і голос через OpenRouter"
+    }
+    var petStopHelp:String {
+        if continuous {return "Завершити голосовий діалог і зупинити озвучення."}
+        if active {return AudioControlHelp.stop}
+        if busy {return "Скасувати підготовку відповіді."}
+        return "Зупинити озвучення відповіді."
     }
     func petAction(){
         guard layout == .pet,!petImporting,!pickingFiles else {return}
@@ -159,7 +165,8 @@ struct PetPanel:View {
                     .onDisappear{over=false}
                     .help("Перетягніть персонажа. Клік відкриє чат"+(app.continuous ? " й зупинить діалог." : "."))
                     .accessibilityElement(children:.ignore)
-                    .accessibilityLabel("Pet Mode · "+app.petStyle.rawValue)
+                    .accessibilityLabel("Відкрити чат · " + app.petStyle.rawValue)
+                    .accessibilityValue(app.paused ? "Діалог на паузі" : app.petMood.phase.rawValue)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction {app.openChat?()}
                 if app.windowSession != nil || !app.notice.isEmpty || app.pendingPhrase != nil {
@@ -167,7 +174,10 @@ struct PetPanel:View {
                         Image(systemName:app.pendingPhrase != nil ? "waveform.badge.plus" : !app.notice.isEmpty ? "exclamationmark" : "macwindow")
                             .font(.system(size:12,weight:.bold)).foregroundStyle(ink).frame(width:24,height:24)
                             .background(.orange,in:Circle())
-                    }.buttonStyle(PanelPress()).help(app.pendingPhrase != nil ? "Збережена фраза · Вибрати дію" : app.windowSession != nil ? "Активне захоплення вікна" : "Показати повідомлення")
+                    }.buttonStyle(PanelPress())
+                        .accessibilityLabel(app.pendingPhrase != nil ? "Дії зі збереженою фразою" : !app.notice.isEmpty ? "Показати повідомлення" : "Керувати захопленням вікна")
+                        .help(app.pendingPhrase != nil ? "Розгорнути панель і вибрати, що робити з фразою в пам’яті." :
+                            !app.notice.isEmpty ? "Прочитати повідомлення на повній панелі." : "Розгорнути панель і переглянути стан захоплення вікна.")
                 }
             }
             controls.padding(.top,3)
@@ -195,7 +205,7 @@ struct PetPanel:View {
                 Button {app.petStop()} label: {
                     Image(systemName:"stop.fill").font(.system(size:11)).foregroundStyle(Color(red:1,green:0.59,blue:0.52))
                         .frame(width:24,height:30)
-                }.buttonStyle(PanelPress()).accessibilityLabel("Стоп").help("Стоп").overlayCheck(app,"pet-stop")
+                }.buttonStyle(PanelPress()).accessibilityLabel("Стоп").help(app.petStopHelp).overlayCheck(app,"pet-stop")
             }
             Menu { options } label:{
                 Image(systemName:"ellipsis").frame(width:24,height:30).contentShape(Rectangle())
@@ -215,29 +225,44 @@ struct PetPanel:View {
                         Label(style == .custom ? app.petAtlas?.name ?? style.rawValue : style.rawValue,
                               systemImage:app.petStyle==style ? "checkmark" : style == .orb ? "circle.dotted" : "pawprint")
                     }
+                    .accessibilityValue(app.petStyle == style ? "Вибрано" : "")
+                    .help(app.petStyle == style ? "Поточний персонаж." : "Показувати цього персонажа поверх вікон.")
                 }
             }
             Button("Імпортувати Codex Pet…"){app.importPet()}
                 .disabled(app.active || app.busy || app.continuous || app.loadingVoice || app.petImporting || app.locked)
+                .help("Вибрати pet.json, PNG або WebP. Імпорт замінить попередню локальну копію персонажа.")
             Menu("Розмір"){
                 ForEach(PetSize.allCases,id:\.self){size in
                     Button{app.prefs.petSize=size}label:{Label(size.rawValue,systemImage:(app.prefs.petSize ?? .medium)==size ? "checkmark" : "circle")}
+                        .accessibilityLabel(size.rawValue)
+                        .accessibilityValue((app.prefs.petSize ?? .medium) == size ? "Вибрано" : "")
+                        .help("Змінити розмір персонажа до \(Int(size.points)) пунктів.")
                 }
             }
+            .help("Вибрати розмір персонажа на екрані.")
             Toggle("Приховувати текст",isOn:Binding(get:{app.prefs.petPrivate==true},set:{app.prefs.petPrivate=$0}))
+                .help("Показувати біля персонажа лише сповіщення. Текст відповіді або підказки можна прочитати в чаті.")
         }
         Section("Голос і чат") {
             Button("Голосова панель"){app.chooseLayout(.full);app.configuration=nil;if !app.voiceRoom {app.enterRoom()}}
                 .disabled(!app.voiceRoom && (app.active || app.busy || app.loadingVoice || app.locked))
+                .help(app.microphoneOff ? "Для голосового діалогу ввімкніть мікрофон у меню «Джерела»." :
+                    "Розгорнути голосову панель із керуванням діалогом.")
             if app.paused && app.pendingPhrase != nil {
                 Button("Відкинути фразу й слухати далі"){app.resumeConversation(usePhrase:false)}
+                    .help("Прибрати перервану фразу з пам’яті й увімкнути мікрофон для наступного запитання.")
             }
             Button("Відкрити чат"){app.openChat?()}
-            if app.windowSession != nil {Button("Зупинити захоплення вікна"){app.stopWindow()}}
+                .help(app.continuous ? "Завершити діалог і перейти до чату." : "Розгорнути чат і перейти до поля запиту.")
+            if app.windowSession != nil {
+                Button("Зупинити захоплення вікна"){app.stopWindow()}.help(AudioControlHelp.stopWindow)
+            }
         }
         Section("Вигляд") {
             ForEach(PanelLayout.allCases.filter{$0 != .pet},id:\.self){layout in
                 Button {app.chooseLayout(layout)} label:{Label(layout.rawValue,systemImage:layout.symbol)}
+                    .help(layout.helpText)
             }
         }
     }
@@ -249,12 +274,14 @@ struct PetPanel:View {
                 if !item.hits.isEmpty {Text("· \(item.hits.count) джер.").font(.caption).foregroundStyle(.white.opacity(0.72))}
                 Spacer()
                 Button {app.dismissPetMessage()} label:{Image(systemName:"xmark").frame(width:22,height:20)}
-                    .buttonStyle(PanelPress()).help("Приховати").accessibilityLabel("Приховати підказку").overlayCheck(app,"pet-dismiss")
+                    .buttonStyle(PanelPress()).help("Закрити сповіщення біля персонажа. Повідомлення залишиться в чаті.")
+                    .accessibilityLabel(item.hint ? "Приховати підказку" : "Приховати відповідь").overlayCheck(app,"pet-dismiss")
             }
             Button {app.discuss(item.id)} label:{
                 Text(verbatim:text).font(.system(size:14,weight:.medium)).lineLimit(3)
                     .multilineTextAlignment(.leading).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-            }.buttonStyle(PanelPress()).help("Відкрити в чаті").overlayCheck(app,"pet-discuss")
+            }.buttonStyle(PanelPress()).help("Відкрити це повідомлення в чаті, щоб поставити уточнення.")
+                .accessibilityHint("Відкрити в чаті").overlayCheck(app,"pet-discuss")
         }.padding(.horizontal,14).padding(.vertical,9).frame(width:272,height:98,alignment:.top)
             .background(ink,in:RoundedRectangle(cornerRadius:20,style:.continuous))
             .overlay(RoundedRectangle(cornerRadius:20).stroke(.white.opacity(0.2)))

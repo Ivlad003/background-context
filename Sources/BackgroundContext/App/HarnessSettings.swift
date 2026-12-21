@@ -23,7 +23,9 @@ struct HarnessSettings:View {
                 Text("Скринька · "+inbox.project+" · "+inbox.url).font(.caption).textSelection(.enabled)
                 HStack{
                     Button("Отримати чернетки"){app.pullInbox()}.disabled(app.isLocal)
+                        .help(app.isLocal ? "Перейдіть до онлайн-режиму для імпорту." : "Додати до 25 чернеток із Telegram, PLAUD і MCP без запуску задач.")
                     Button("Від’єднати"){app.editProject{$0.inbox=nil}}.buttonStyle(.link)
+                        .accessibilityLabel("Від’єднати скриньку вхідних задач").help("Від’єднати скриньку. Збережені картки залишаться в проєкті.")
                 }
             }
             if let inbox = p.activeWebhook {
@@ -37,12 +39,14 @@ struct HarnessSettings:View {
                             NSPasteboard.general.setString(inbox.project, forType:.string)
                         } label: { Image(systemName:"doc.on.doc") }
                         .buttonStyle(.plain).help("Копіювати значення project для Zapier")
-                        .accessibilityLabel("Копіювати project")
+                        .accessibilityLabel("Копіювати ідентифікатор проєкту для Zapier")
                     }
                     Text(inbox.url).font(.caption).textSelection(.enabled)
                     HStack {
                         Button("Отримати із Zapier") { app.pullWebhooks() }.disabled(app.isLocal)
+                            .help(app.isLocal ? "Імпорт із Zapier доступний онлайн." : "Отримати до п’яти подій і додати чернетки та вкладення до цього проєкту.")
                         Button("Від’єднати") { app.disconnectWebhooks(profile: p.id) }.buttonStyle(.link)
+                            .accessibilityLabel("Від’єднати Zapier").help("Зупинити імпорт із цієї скриньки. Прив’язка до папки й позиція читання збережуться.")
                     }
                     Text(app.isLocal ? "Імпорт призупинено в локальному режимі." :
                             "Позиція \(inbox.webhookAfter). Від’єднання зберігає матеріали й прив’язку до папки.")
@@ -57,8 +61,10 @@ struct HarnessSettings:View {
                                 if let i=project.harnesses?.firstIndex(where:{$0.id==h.id}) {project.harnesses?[i].enabled=on}
                             }
                         }))
+                            .accessibilityLabel("Увімкнути виконавця \(h.name)").help("Показувати цього виконавця під час вибору в картці задачі.")
                         Spacer()
                         Button("Прибрати"){app.editProject{$0.harnesses?.removeAll{$0.id==h.id}}}.buttonStyle(.link)
+                            .accessibilityLabel("Прибрати виконавця \(h.name)").help("Прибрати виконавця з поточного проєкту. Сервер залишиться налаштованим.")
                     }
                     Text(h.url+" · "+h.tool+"("+h.field+")").font(.caption).foregroundStyle(.secondary)
                 }.padding(7).background(Color.tintPanel,in:RoundedRectangle(cornerRadius:9))
@@ -66,38 +72,48 @@ struct HarnessSettings:View {
             DisclosureGroup("Підключити сервер або harness") {
                 VStack(alignment:.leading,spacing:7) {
                     Button("Додати або перевірити адресу в MCP…"){app.configuration = .mcp}.buttonStyle(.link)
+                        .help("Перейти до адрес, ключів і дозволів серверів цього проєкту.")
                     Text("Увімкніть перевірений сервер і дозвольте читання. Для запуску задач через harness також потрібен запис.").font(.caption)
                     Picker("Сервер",selection:$selected) {
                         Text("Виберіть підключення").tag(nil as UUID?)
                         ForEach(p.servers.filter{$0.isValidated && $0.enabled && $0.allowRead}){s in Text(s.name).tag(Optional(s.id))}
                     }.onChange(of:selected){_,_ in tools=[];tool="";webhookProject="";discoveredServer=nil}
+                        .accessibilityLabel("Сервер для підключення скриньки або виконавця").help(app.isLocal ? "Підключення доступні онлайн." : "Вибрати активний перевірений сервер із дозволом на читання.")
                     if let server=current {
                         Text(server.url).font(.caption).textSelection(.enabled)
                         Button(loading ? "Перевіряю…" : "Отримати інструменти"){discover(server)}
+                            .help(loading ? "Перевірка триває." : "Запитати список доступних інструментів без запуску задач.")
                         if discoveredServer == server, tools.contains("bc_webhooks"), p.activeWebhook == nil {
                             webhookSetup(server)
                         }
                         if tools.contains("bc_tasks") {
                             TextField("BC_PROJECT",text:$slug)
+                                .accessibilityLabel("Ідентифікатор проєкту BC Server").help("Уведіть ідентифікатор проєкту BC Server для чернеток Telegram, PLAUD і MCP.")
                             Button("Прив’язати вхідні задачі") {
                                 app.editProject{$0.inbox=InboxBinding(serverID:server.id,url:server.url,project:slug.trimmed)}
                             }.disabled(!MCPClient.safeID(slug.trimmed) || MCPServer.sensitive(slug) || p.inbox != nil)
+                                .help(p.inbox != nil ? "Спочатку від’єднайте поточну скриньку." : "Перевірте значення BC_PROJECT і закріпіть скриньку за цією папкою.")
                         }
                         if !tools.isEmpty && server.allowWrite {
                             TextField("Назва виконавця",text:$label)
+                                .help("Уведіть унікальну коротку назву для меню виконавців.")
                             Picker("Інструмент",selection:$tool){
                                 Text("Виберіть").tag("")
                                 ForEach(tools.filter{!["bc_tasks","bc_plaud","bc_webhooks"].contains($0)},id:\.self){Text($0).tag($0)}
                             }.onChange(of:tool){_,name in field=fields[name]?.first ?? "prompt"}
+                                .help("Виберіть інструмент, якому передавати картку після підтвердження.")
                             if let options=fields[tool],!options.isEmpty {
                                 Picker("Текстове поле",selection:$field) {ForEach(options,id:\.self){Text($0).tag($0)}}
-                            } else { TextField("Назва поля, наприклад prompt",text:$field) }
+                                    .accessibilityLabel("Параметр для тексту картки").help("Виберіть параметр, який прийматиме текст картки.")
+                            } else { TextField("Назва поля, наприклад prompt",text:$field).accessibilityLabel("Назва параметра для картки").help("Уведіть точну назву текстового параметра інструмента.") }
                             Button("Додати виконавця"){save(server)}.disabled(tool.isEmpty || label.trimmed.isEmpty)
+                                .help(tool.isEmpty || label.trimmed.isEmpty ? "Уведіть назву та виберіть інструмент." : "Додати виконавця до меню задач без запуску.")
                         }
                     }
                 }.disabled(app.isLocal || loading)
             }
             .onDisappear {query?.cancel();loading=false}
+                .help(app.isLocal ? "Щоб додати підключення, виберіть онлайн-режим." : "Підключити скриньку Zapier, вхідні задачі або виконавця через MCP.")
             Divider()
         }.disabled(app.locked || app.busy)
     }
@@ -108,11 +124,13 @@ struct HarnessSettings:View {
         return VStack(alignment: .leading, spacing: 5) {
             Text("Zapier → \(p.name)").font(.headline)
             TextField("project із Zapier, наприклад personal", text: $webhookProject)
+                .accessibilityLabel("Ідентифікатор проєкту Zapier").help("Уведіть точне значення project із Zapier без шляху до папки.")
             Text("Введіть точне значення project без шляху до папки. Ця скринька залишиться за цією папкою навіть після від’єднання.")
             if taken { Text("Скринька вже належить іншій папці. Вкажіть окремий project.").foregroundStyle(.orange) }
             else if !valid && !name.isEmpty { Text("Перевірте ідентифікатор проєкту.").foregroundStyle(.orange) }
             Text("task створює чернетку, context додає текст до вкладень проєкту на цьому Mac. Імпорт запускається вручну.")
             Button("Прив’язати Zapier") { app.bindWebhooks(server, project: name, profile: p.id) }.disabled(!valid || taken)
+                .help(taken ? "Виберіть ідентифікатор, який не зайнятий іншою папкою." : valid ? "Закріпити скриньку за цією папкою. Імпорт запускається окремо." : "Укажіть дійсний ідентифікатор проєкту.")
         }
         .font(.callout).fixedSize(horizontal: false, vertical: true)
         .padding(8).background(Color.tintPanel, in: RoundedRectangle(cornerRadius: 9))

@@ -34,7 +34,7 @@ enum LocalConcepts {
         cancellation cancel cancelled canceled undo revoke discard|скасув відмін анулю
         return returns refund reimbursement|повернен відшкод
         cart basket|кошик
-        checkout|оформлен
+        checkout|оформлен чекаут
         pay payment payments charge|оплат платіж платеж
         tax taxes vat|подат пдв
         discount sale coupon promotion promo|знижк купон промо акці
@@ -54,7 +54,7 @@ enum LocalConcepts {
         limit maximum cap threshold|ліміт межа поріг максимал
         notification notifications alert alerts|сповіщ повідомлен
         user users account profile|користува обліков профіл
-        auth login authentication signin|вхід вход авторизац автентифікац
+        auth login authentication signin|вхід вход авторизац автентифікац логін
         role permission permissions access|доступ прав рол
         validation validate validator|валідац валіду перевірк
         configuration config settings preference preferences|налаштуван конфігурац
@@ -106,6 +106,8 @@ struct LocalQuestion {
     let keys: [String]
     let previous: [String]
     let code: Bool
+    /// The words ask where something is in the code. A product name such as OneTrust does not.
+    let locatesCode: Bool
     let prose: Bool
     let tests: Bool
     let networkIntent: Bool
@@ -150,6 +152,7 @@ struct LocalQuestion {
         let wantsDocs = lower.range(of: #"\b(?:вимог\w*|рішенн\w*|специфікац\w*|питання|задач\w*|документац\w*|handoff|docs?|specification|requirements?|policy|manual|decisions?|fsd|srd)\b"#, options:.regularExpression) != nil
         let wantsCode = lower.range(of: #"\b(?:код\w*|де|куди|звідки|функці\w*|хук\w*|реаліз\w*|клас\w*|метод\w*|виклика\w*|обробля\w*|параметр\w*|implementation|implemented|source|code|where|method|class|function|hook|defined|define|handler|backend|api)\b"#, options:.regularExpression) != nil
         code = !wantsDocs && (wantsCode || !identifiers.isEmpty)
+        locatesCode = !wantsDocs && wantsCode
         prose = wantsDocs
         tests = lower.range(of: #"\b(tests?|testing|тест\w*)\b"#, options:.regularExpression) != nil
         var rawTerms = values

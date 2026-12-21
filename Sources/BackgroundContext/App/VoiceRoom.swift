@@ -9,6 +9,19 @@ enum RoomPhase:String {
     case waiting = "Готовий слухати", starting = "Вмикаю мікрофон…", listening = "Слухаю"
     case thinking = "Шукаю відповідь", preparing = "Готую голос", speaking = "Відповідаю"
     case stopped = "Зупинено", problem = "Потрібна увага", done = "Відповідь у чаті"
+    var helpText:String {
+        switch self {
+        case .waiting: return "Виберіть «Почати діалог» або «Разове питання», щоб увімкнути мікрофон."
+        case .starting: return "Дочекайтеся сигналу «Слухаю». Якщо macOS просить доступ, перевірте дозвіл на мікрофон."
+        case .listening: return "Говоріть у мікрофон. Пауза наприкінці фрази завершує запитання."
+        case .thinking: return "Триває пошук відповіді. Ви можете повернутися до чату."
+        case .preparing: return "OpenRouter готує озвучення відповіді."
+        case .speaking: return "Відповідь звучить через вибрані динаміки або навушники."
+        case .stopped: return "Щоб поставити нове запитання, знову почніть діалог або виберіть разове питання."
+        case .problem: return "Перевірте повідомлення в чаті, перш ніж повторити запит."
+        case .done: return "Відкрийте чат, щоб прочитати відповідь і переглянути доступні джерела."
+        }
+    }
     var moving:Bool {
         switch self {
         case .starting,.listening,.thinking,.preparing,.speaking:return true
@@ -160,13 +173,20 @@ struct DialogueSettings:View {
             })) {
                 ForEach(available){Text($0.name).tag($0.id)}
             }.disabled(app.loadingVoice || app.busy || app.active)
+            .accessibilityLabel("Модель озвучення діалогу")
+            .help("Вибрати модель OpenRouter для озвучення. Зміна моделі також вибере сумісний голос.")
             Picker("Голос",selection:Binding(get:{selected.ttsVoice},set:{app.prefs.dialogueVoice=$0})) {
                 ForEach(app.catalog.find(.tts,selected.ttsModel)?.voices ?? [],id:\.self){Text($0).tag($0)}
             }.disabled(app.loadingVoice || app.busy || app.active)
+            .accessibilityLabel("Голос для діалогу")
+            .help("Вибрати один із голосів, які підтримує обрана модель озвучення.")
             Text("Зразок надішле лише коротку вигадану фразу. Може списуватися плата за тарифом моделі.").font(.caption).fixedSize(horizontal:false,vertical:true)
             Button(app.loadingVoice ? "Зупинити" : "Прослухати зразок через OpenRouter") {
                 if app.loadingVoice {app.stopVoiceOutput()} else {app.playDialogue(DialogueSpeech.sample)}
             }.disabled(app.active || app.busy || app.locked)
+             .accessibilityLabel(app.loadingVoice ? "Зупинити озвучення" : "Прослухати зразок голосу")
+             .help(app.loadingVoice ? "Зупинити підготовку або відтворення зразка." :
+                 "Надіслати коротку тестову фразу в OpenRouter. За озвучення можлива плата.")
             if app.isLocal {Text("Запитання й аналіз залишаються на Mac. Кожна придатна відповідь потребує окремої згоди на озвучення.").font(.caption).fixedSize(horizontal:false,vertical:true)}
         }
     }
@@ -182,10 +202,16 @@ struct VoiceRoom:View {
             HStack {
                 Button { app.exitRoom() } label: {Label("До чату",systemImage:"chevron.left")}
                     .buttonStyle(.plain).foregroundStyle(Color(red:0.52,green:0.95,blue:0.87))
+                    .accessibilityLabel("Повернутися до чату")
+                    .help("Вийти з голосової панелі, зупинити слухання й озвучення та відкрити чат.")
                 Spacer()
                 Button {options=true} label: {
                     Label(app.dialogueSettings.ttsVoice.capitalized+" · OpenRouter",systemImage:"waveform")
                 }.buttonStyle(.plain).disabled(app.active || app.busy || app.continuous)
+                 .accessibilityLabel("Налаштування голосу розмови")
+                 .accessibilityValue(app.dialogueSettings.ttsVoice)
+                 .help(app.active || app.busy || app.continuous ? "Щоб змінити голос, завершіть діалог або дочекайтеся відповіді." :
+                     "Вибрати модель і голос OpenRouter або прослухати зразок.")
                  .popover(isPresented:$options){DialogueSettings(app:app).padding(16).frame(width:340).foregroundStyle(Color.primary)}
                     .font(.callout).foregroundStyle(.white.opacity(0.74))
             }
@@ -197,6 +223,9 @@ struct VoiceRoom:View {
             Text(app.paused ? "Мікрофон на паузі" : app.recognizing ? "Розпізнаю запитання…" : phase == .starting ? app.openingStage : phase.rawValue).font(.system(size:20,weight:.semibold,design:.rounded))
                 .id(app.paused ? "paused" : phase.rawValue+String(app.recognizing)).revealPanel()
                 .accessibilityAddTraits(.isHeader)
+                .help(app.paused ? "Мікрофон і озвучення на паузі. Відновіть діалог або завершіть його." :
+                    app.checkingInput ? "Перевірка рівня сигналу на Mac без розпізнавання." :
+                    app.recognizing ? "Перетворюю ваше голосове запитання на текст." : phase.helpText)
             Group {
                 if app.paused {
                     Text("Захоплення та озвучення вимкнено.").frame(height:30)
@@ -212,13 +241,17 @@ struct VoiceRoom:View {
             if let id=app.roomExport,!phase.moving,!app.paused {
                 Button("Надіслати цей текст в OpenRouter й озвучити") {app.readRoomOnce(id)}
                     .buttonStyle(.plain).font(.callout).padding(.bottom,6)
+                    .help("Дозволити OpenRouter озвучити лише цю відповідь. За озвучення можлива плата.")
                 if app.continuous {
                     Button("Пропустити й слухати далі"){app.roomExport=nil;app.continueAfterReply()}.buttonStyle(.plain).font(.caption)
+                        .help("Продовжити слухання без надсилання цієї відповіді на озвучення.")
                 }
             }
             ConversationButtons(app:app)
             Text(app.isLocal ? "Whisper  ·  Ollama  ·  Локальна обробка" : "Розпізнавання й аналіз через OpenRouter")
                 .font(.system(size:11)).foregroundStyle(.white.opacity(0.64)).padding(.top,12)
+                .help(app.isLocal ? "Whisper розпізнає мову, Ollama готує відповідь на Mac. Онлайн-озвучення потребує окремої згоди." :
+                    "OpenRouter отримує звук для розпізнавання й текст для підготовки відповіді.")
         }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity).foregroundStyle(.white)
          .background(LinearGradient(colors:[Color(red:0.028,green:0.091,blue:0.133),Color(red:0.017,green:0.048,blue:0.087)],startPoint:.top,endPoint:.bottom))
          .clipShape(RoundedRectangle(cornerRadius:16)).padding([.bottom,.horizontal],9)

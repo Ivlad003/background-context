@@ -135,6 +135,7 @@ struct DayView:View {
                         Text(Date.now.formatted(.dateTime.day().month(.wide).weekday(.wide).locale(Locale(identifier:"uk_UA")))).font(.headline)
                         Spacer()
                         Button("Очистити огляд") {model.resetBriefing()}.buttonStyle(.link)
+                            .help("Скасувати підготовку й очистити огляд, події, результати пошуку та незбережений текст дня.")
                     }
                     Text("\(day.open.count) відкрито  ·  \(day.blockers.count) потребують уваги  ·  \(day.done.count) завершено сьогодні")
                         .foregroundStyle(Color.lagoon).font(.callout.bold())
@@ -148,15 +149,19 @@ struct DayView:View {
                                 Text(hit.detail).lineLimit(4)
                             }.font(.callout).multilineTextAlignment(.leading)
                         }.buttonStyle(.plain).panelHover()
+                            .accessibilityLabel("Джерело зустрічі · \(hit.title)").help("Відкрити джерело, знайдене для зустрічі.")
                     }
                     Divider()
                     PersonalView(model:model,project:p)
                     DisclosureGroup("Daily та вечірній підсумок") {
                         VStack(alignment:.leading,spacing:8) {
                             Toggle("Підсумок за сьогодні",isOn:$evening)
+                                .help("Під час заповнення з карток показувати завершені сьогодні задачі замість учорашніх.")
                             Toggle("Англійські заголовки",isOn:$english)
+                                .help("Під час заповнення з карток додати англійські назви розділів.")
                             HStack {
                                 Button("Заповнити з карток") {model.dayDraft=day.text(english:english,evening:evening)}
+                                    .help("Замінити текст чернетки підсумком із карток цього проєкту.")
                                 Button(translating ? "Переклад…" : "Англійською на Mac") {
                                     let input=model.dayDraft, token=model.session
                                     translating=true
@@ -169,22 +174,27 @@ struct DayView:View {
                                         } catch {if !Task.isCancelled, model.session==token {model.notice=error.localizedDescription}}
                                     }
                                 }.disabled(translating || model.dayDraft.trimmed.isEmpty)
+                                    .accessibilityLabel("Перекласти підсумок англійською на Mac").help(translating ? "Переклад триває." : model.dayDraft.trimmed.isEmpty ? "Заповніть чернетку перед перекладом." : "Замінити текст локальним перекладом з української. Потрібен мовний пакет macOS.")
                             }
                             TextField("Текст для перевірки",text:$model.dayDraft,axis:.vertical).lineLimit(3...12)
+                                .accessibilityLabel("Чернетка підсумку дня").help("Звірте текст із картками перед копіюванням або збереженням.")
                             HStack {
                                 Button("Скопіювати") {
                                     let pb=NSPasteboard.general
                                     pb.prepareForNewContents(with:.currentHostOnly)
                                     _=pb.setString(model.dayDraft.withoutSecrets,forType:.string)
                                 }
+                                    .accessibilityLabel("Скопіювати підсумок дня").help(model.dayDraft.trimmed.isEmpty ? "Спочатку заповніть чернетку." : "Скопіювати підсумок у буфер обміну на цьому Mac.")
                                 Button("Зберегти підсумок") {
                                     model.saveNote(model.dayDraft,as:.summary,origin:"День · "+ProjectMemory.stamp(Date()))
                                     model.selectedNote=nil;model.page = .notes
                                 }.disabled(model.dayDraft.count>1200)
+                                    .help(model.dayDraft.trimmed.isEmpty ? "Спочатку заповніть чернетку." : model.dayDraft.count > 1200 ? "Скоротіть підсумок до 1200 символів." : "Додати підсумок до нотаток проєкту.")
                             }.disabled(model.dayDraft.trimmed.isEmpty)
                             Text("Звірте переклад із картками. До 1200 символів для нотатки.").font(.caption)
                         }
                     }
+                        .help("Підготувати текст до щоденної зустрічі або огляд за сьогодні.")
                     Text("Задачі та блокери").font(.headline)
                     ForEach(day.blockers+day.open.filter{card in !day.blockers.contains{$0.id==card.id}}) {card in
                         Button {
@@ -196,6 +206,7 @@ struct DayView:View {
                                 Text([card.state.rawValue,card.owner,card.deadline].compactMap{$0}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
                             }.multilineTextAlignment(.leading)
                         }.buttonStyle(.plain).panelHover()
+                            .help(model.editor != nil && model.editor != card ? "Спочатку збережіть відкриту чернетку." : "Відкрити картку задачі, статус і результати.")
                     }
                     if day.open.isEmpty && day.blockers.isEmpty {Text("Немає відкритих карток.").font(.callout)}
                     Text("Рішення та нотатки за два дні").font(.headline)
@@ -204,15 +215,17 @@ struct DayView:View {
                         Button {model.selectedNote=note.id;model.page = .notes} label: {
                             Text(note.text).multilineTextAlignment(.leading).lineLimit(3)
                         }.buttonStyle(.plain).panelHover()
+                            .help("Перейти до повної нотатки з її джерелами та пов’язаними задачами.")
                     }
                     if recent.isEmpty {Text("Поки немає записів.").font(.callout)}
                     Divider()
                     Text("GitHub · мої рев’ю").font(.headline)
                     if !model.isLocal && p.sources.github && ResearchRequest.validRepository(p.sources.repository) {
                         Button("Оновити · "+p.sources.repository) {model.loadReviews()}.disabled(model.preparing)
-                        ForEach(model.reviews){hit in Button(hit.title+" · "+hit.detail){model.openHit(hit)}.buttonStyle(.link)}
+                            .accessibilityLabel("Оновити запити на рев’ю в \(p.sources.repository)").help(model.preparing ? "Дочекайтеся завершення підготовки." : "Запитати в GitHub список запитів на ваше рев’ю.")
+                        ForEach(model.reviews){hit in Button(hit.title+" · "+hit.detail){model.openHit(hit)}.buttonStyle(.link).help("Відкрити запит на рев’ю в GitHub.") }
                     } else {Text("Потрібен онлайн-режим і дозвіл GitHub для репозиторію проєкту.").font(.caption)}
-                } else {Button("Вибрати проєкт"){model.pickFolder()}}
+                } else {Button("Вибрати проєкт"){model.pickFolder()}.help("Закріпити папку для огляду задач і нотаток.") }
             }.padding(15).frame(maxWidth:.infinity,alignment:.leading)
         }.task(id:model.project?.id){
             guard let p=model.project else {return}
@@ -226,21 +239,27 @@ struct DayView:View {
                 Text("Підготовка до зустрічі").font(.headline)
                 Spacer()
                 Button("Календар…"){calendar=true}.buttonStyle(.link)
+                    .accessibilityLabel("Прочитати події календаря").help("Показати умови доступу до подій Календаря на сьогодні.")
             }
             ForEach(model.agenda) { event in
                 Button((event.allDay ? "Увесь день" : event.start.formatted(date:.omitted,time:.shortened))+"  "+event.name) {
                     model.prepareBriefing(event.name)
                 }.buttonStyle(.plain).lineLimit(2)
+                    .help("Підготувати огляд за назвою зустрічі з локальних джерел.")
             }
             HStack {
                 TextField("Тема, PR або номер задачі",text:$model.prepTopic)
                     .onSubmit{model.prepareBriefing(model.prepTopic)}
+                        .accessibilityLabel("Тема підготовки до зустрічі").help("Уведіть тему й натисніть Return для пошуку на Mac.")
                 Button("Підготувати") {model.prepareBriefing(model.prepTopic)}.disabled(model.prepTopic.trimmed.isEmpty).panelHover()
+                    .accessibilityLabel("Підготувати огляд зустрічі").help(model.preparing ? "Триває підготовка огляду." : model.prepTopic.trimmed.isEmpty ? "Спочатку введіть тему, PR або номер задачі." : "Знайти джерела за темою та підготувати огляд на Mac.")
             }
         }.disabled(model.preparing)
         .alert("Прочитати сьогоднішні події?",isPresented:$calendar) {
             Button("Показати на Mac") {model.loadToday()}
+                .help("Запросити доступ до Календаря й показати назви та час подій.")
             Button("Скасувати",role:.cancel){}
+                .help("Повернутися до ручного введення теми.")
         } message:{Text("macOS запитає повний доступ. Програма тільки читає назви та час подій, не зберігає їх у профілі й не надсилає моделі.")}
     }
 }

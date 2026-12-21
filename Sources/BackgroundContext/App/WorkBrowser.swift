@@ -160,6 +160,6 @@ private final class PreviewWeb:WKWebView {
 
 struct BoundWebView:NSViewRepresentable {
     let browser:WorkBrowser
-    func makeNSView(context:Context)->WKWebView {browser.web}
+    func makeNSView(context:Context)->WKWebView {browser.web.setAccessibilityLabel("Дозволена сторінка робочого вікна");return browser.web}
     func updateNSView(_ view:WKWebView,context:Context){}
 }

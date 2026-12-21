@@ -81,6 +81,8 @@ struct DeviceRoutes:View {
     }
     func choose(_ label:String,selected:Bool,action:@escaping ()->Void)->some View {
         Button(action:action) {Label(label,systemImage:selected ? "checkmark" : "circle")}
+            .accessibilityLabel(label).accessibilityValue(selected ? "Вибрано" : "")
+            .help(selected ? "Поточний пристрій · " + label : "Вибрати для Background Context · " + label)
     }
     var micMenu:some View {
         let selected=app.prefs.audio.micUID
@@ -92,11 +94,16 @@ struct DeviceRoutes:View {
             }
             Divider()
             Button("Оновити пристрої"){app.refreshRoutes()}
+                .help("Оновити список після підключення або від’єднання аудіопристрою.")
         } label:{
             Label(compact ? "Мікрофон · "+title : app.switchingMic ? "Перемикаю…" : title,systemImage:"mic")
                 .lineLimit(1).truncationMode(.middle)
         }.menuStyle(.borderlessButton).disabled(app.starting || app.checkingInput || app.switchingMic)
-            .help("Мікрофон · "+(app.inputLabel.isEmpty ? title : app.inputLabel))
+            .accessibilityLabel("Вибрати мікрофон")
+            .accessibilityValue(app.inputLabel.isEmpty ? title : app.inputLabel)
+            .help(app.starting || app.checkingInput || app.switchingMic ?
+                "Дочекайтеся запуску, перевірки або перемикання мікрофона." :
+                "Вибрати мікрофон для Background Context. Зараз — " + (app.inputLabel.isEmpty ? title : app.inputLabel) + ".")
     }
     var speakerMenu:some View {
         let selected=app.prefs.audio.speakerUID
@@ -108,9 +115,13 @@ struct DeviceRoutes:View {
             }
             Divider()
             Button("Оновити пристрої"){app.refreshRoutes()}
+                .help("Оновити список після підключення або від’єднання аудіопристрою.")
         } label:{
             Label(compact ? "Динаміки · "+title : title,systemImage:"speaker.wave.2")
                 .lineLimit(1).truncationMode(.middle)
-        }.menuStyle(.borderlessButton).help("Динаміки для відповідей · "+title)
+        }.menuStyle(.borderlessButton)
+            .accessibilityLabel("Вибрати динаміки для голосових відповідей")
+            .accessibilityValue(title)
+            .help("Вибрати динаміки чи навушники для голосових відповідей. Зараз — " + title + ".")
     }
 }

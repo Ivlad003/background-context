@@ -340,6 +340,111 @@ actor ResearchCorpus {
         return best?.1 ?? (q.keys.isEmpty || keyInName ? fallback : nil)
     }
 
+    struct Passage: Sendable {
+        let hit: SourceHit
+        /// Share of the utterance's topic that the passage holds, 0...1. A rare word counts for more than a common one.
+        let share: Double
+        /// The same sum against the rarest possible word, so that two everyday words do not make a topic.
+        let specific: Double
+    }
+
+    /// A live hint: a section name and up to three adjacent rows of one document. Unlike `search`
+    /// it never returns code, and one matching word is not enough.
+    func passage(_ q: LocalQuestion, root: URL) -> Passage? {
+        guard q.keys.isEmpty, q.concepts.count >= 2, scope == root, let index, !Task.isCancelled else { return nil }
+        let documents = Set(files.indices.filter { files[$0].document && !files[$0].auxiliary })
+        // Words the documents never use, such as spoken filler, drop out here with no list of them.
+        let rarity = q.concepts.map { concept -> Double in
+            let holders = index.holders(concept.variants, stems:true).intersection(documents).count
+            return holders == 0 ? 0 : log(1 + Double(documents.count) / Double(holders))
+        }
+        let total = rarity.reduce(0, +), rarest = log(1 + Double(documents.count))
+        guard rarity.filter({ $0 > 0 }).count >= 2, !Task.isCancelled else { return nil }
+        let ranked = index.ranked(q.candidates, stems:true).filter(documents.contains).prefix(14)
+        let permitted = ContextFilter.allowed(ranked.map { files[$0].path }, root:root)
+        var best: (value: Double, passage: Passage)?
+        for id in ranked {
+            let file = files[id]
+            guard !Task.isCancelled else { return nil }
+            guard permitted.contains(file.path.path), let data = Self.read(file.path),
+                  let body = String(data:data, encoding:.utf8) else { continue }
+            let rows = body.split(omittingEmptySubsequences:false, whereSeparator:\.isNewline)
+            let note = HintText.isNote(file.name)
+            // The file name is a title too, e.g. Checkout-Migration.md.
+            let named = q.matches(CodeWords.separate(file.name))
+            var heading: (text: String, marks: Set<Int>)?
+            var fenced = false
+            for (i, row) in rows.enumerated() {
+                if i % 64 == 0 && Task.isCancelled { return nil }
+                let line = row.trimmingCharacters(in:.whitespaces)
+                if line.hasPrefix("```") { fenced.toggle(); continue }
+                guard !fenced, !line.isEmpty, row.utf8.count < 6000 else { continue }
+                let title = line.hasPrefix("#")
+                if title { heading = (line, q.matches(line)) }
+                guard !q.matches(String(row)).isEmpty else { continue }
+                // A notes paragraph or a table row can run to a page. Compare and show sentences,
+                // so the words stand close together and the hint shows the place that matched.
+                var parts = HintText.sentences(String(row))
+                let own = parts.count
+                for next in rows.dropFirst(i+1).prefix(4) where parts.count < own + 3 {
+                    let text = next.trimmingCharacters(in:.whitespaces)
+                    if text.isEmpty { continue }
+                    if text.hasPrefix("#") || text.hasPrefix("```") || next.utf8.count >= 6000 { break }
+                    parts += HintText.sentences(String(next)).prefix(3)
+                }
+                let marks = parts.map { q.matches($0) }
+                let around = named.union(title ? [] : heading?.marks ?? [])
+                for start in 0..<own where !marks[start].isEmpty {
+                    var end = start, length = parts[start].count, inside = marks[start]
+                    while end + 1 < parts.count, end - start < 2, length + parts[end+1].count <= 320 {
+                        end += 1
+                        length += parts[end].count
+                        inside.formUnion(marks[end])
+                    }
+                    let all = inside.union(around).filter { rarity[$0] > 0 }
+                    guard all.count >= 2 else { continue }
+                    let strength = all.reduce(0.0) { $0 + rarity[$1] }
+                    // Prefer words which stand in the passage itself, then the user's own notes.
+                    let value = strength * (1 + (inside.count >= 2 ? 0.1 : 0) + (note ? 0.15 : 0))
+                    if value <= (best?.value ?? 0) { continue }
+                    // A section name alone says nothing. Show it as the title of the rows below it.
+                    let opens = title && start == 0 && end > 0
+                    guard let text = HintText.excerpt(heading:opens ? parts[0] : title ? nil : heading?.text,
+                                                      rows:Array(parts[(opens ? 1 : start)...end])) else { continue }
+                    let share = strength / total
+                    let hit = SourceHit(title:file.name, detail:text, location:file.path.path,
+                                        score:min(0.97, 0.45 + 0.5 * share), line:i+1, revision:MemoryFile.digest(data))
+                    best = (value, Passage(hit:hit, share:share, specific:strength / rarest))
+                }
+            }
+        }
+        return best?.passage
+    }
+
+    /// The same presentation for a document row that `search` already found, e.g. by a ticket key.
+    func context(of hit: SourceHit, root: URL) -> String? {
+        let url = URL(fileURLWithPath:hit.location)
+        guard let line = hit.line, line > 0, Self.isDocument(url), scope == root,
+              ContextFilter.allowed([url], root:root).contains(hit.location),
+              let data = Self.read(url), let body = String(data:data, encoding:.utf8) else { return nil }
+        let rows = body.split(omittingEmptySubsequences:false, whereSeparator:\.isNewline)
+        guard line <= rows.count, rows[line-1].utf8.count < 1600 else { return nil }
+        let first = rows[line-1].trimmingCharacters(in:.whitespaces)
+        var heading: String?
+        if !first.hasPrefix("#") {
+            heading = rows.prefix(line-1).last(where: { $0.trimmingCharacters(in:.whitespaces).hasPrefix("#") && $0.utf8.count < 1600 }).map(String.init)
+        }
+        var lines = [String(rows[line-1])]
+        for next in rows.dropFirst(line).prefix(6) where lines.count < 3 {
+            let text = next.trimmingCharacters(in:.whitespaces)
+            if text.isEmpty { continue }
+            if text.hasPrefix("#") || text.hasPrefix("```") || next.utf8.count >= 1600 { break }
+            lines.append(String(next))
+        }
+        if first.hasPrefix("#"), lines.count > 1 { heading = lines.removeFirst() }
+        return HintText.excerpt(heading:heading, rows:lines)
+    }
+
     private func semanticMatches(terms: [String], ranked: [Int], found: inout [String: SourceHit]) {
         // Use the installed system embedding only. Never request model downloads.
         guard terms.count >= 2, terms.allSatisfy({ $0.allSatisfy(\.isASCII) }),

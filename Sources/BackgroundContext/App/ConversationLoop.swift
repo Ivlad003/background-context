@@ -106,6 +106,8 @@ struct ConversationButtons:View {
                 .background(secondary ? Color.white.opacity(0.13) : Color(red:0.50,green:0.96,blue:0.85),in:Capsule())
                 .foregroundStyle(secondary ? Color.white : Color(red:0.02,green:0.15,blue:0.17))
                 .contentShape(Capsule())
-        }.buttonStyle(PanelPress())
+        }.buttonStyle(PanelPress()).accessibilityLabel(label)
+            .help(secondary ? (app.continuous ? "Закрити вхід, зупинити діалог і видалити відкладену фразу" : app.roomPhase.moving ? "Зупинити поточне голосове запитання" : "Прослухати одне запитання й закрити вхід") :
+                  (app.continuous ? (app.paused ? "Відновити діалог і опрацювати відкладену фразу, якщо вона є" : "Звільнити мікрофон і призупинити діалог") : "Після відповіді знову слухати наступне запитання"))
     }
 }

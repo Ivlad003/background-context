@@ -3,6 +3,15 @@ import AppKit
 enum PanelLayout: String, CaseIterable {
     case full = "Повна панель", mini = "Мініпанель", text = "Лише текст", pet = "Pet Mode", indicator = "Згорнути"
     var isOverlay: Bool { self == .text || self == .mini || self == .pet }
+    var helpText: String {
+        switch self {
+        case .full: return "Розгорнути основну панель із чатом або голосовим діалогом."
+        case .mini: return "Показати останні репліки, підказку й джерела в невеликій панелі."
+        case .text: return "Показати репліки й підказку поверх вікон. Пропускання кліків можна змінити в меню macOS."
+        case .pet: return "Показати персонажа з кнопками голосового діалогу й чату."
+        case .indicator: return "Залишити тільки заголовок зі станом слухання."
+        }
+    }
     var symbol: String {
         switch self {
         case .full: return "macwindow"

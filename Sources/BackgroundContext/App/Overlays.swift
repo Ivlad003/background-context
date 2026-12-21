@@ -8,6 +8,9 @@ struct LayoutMenu: View {
                 Button { model.chooseLayout(layout) } label: {
                     Label(layout.rawValue,systemImage:layout == model.layout ? "checkmark" : layout.symbol)
                 }
+                .accessibilityLabel(layout.rawValue)
+                .accessibilityValue(layout == model.layout ? "Вибрано" : "")
+                .help(layout.helpText)
             }
         } label: {
             Image(systemName:"rectangle.on.rectangle").font(.system(size:13, weight:.medium))
@@ -16,7 +19,20 @@ struct LayoutMenu: View {
                 .contentShape(Circle())
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .accessibilityLabel("Вигляд").help("Вигляд")
+        .accessibilityLabel("Вигляд").accessibilityValue(model.layout.rawValue)
+        .help("Змінити вигляд панелі або згорнути її. Зараз — " + model.layout.rawValue + ".")
+    }
+}
+
+private enum OverlayHelp {
+    static let close = "Закрити уривок і повернутися до реплік та підказок."
+    static let previous = "Показати уривок із попереднього джерела цієї відповіді."
+    static let next = "Показати уривок із наступного джерела цієї відповіді."
+    static let preview = "Переглянути уривок джерела тут, не відкриваючи оригінал."
+    static func original(_ source:SourceHit) -> String {
+        if source.workTab != nil {return "Перейти до джерела в робочій вкладці."}
+        if source.memoryID != nil {return "Відкрити відповідний запис у пам’яті проєкту."}
+        return source.location.hasPrefix("/") ? "Показати файл джерела у Finder." : "Відкрити посилання на джерело в браузері."
     }
 }
 
@@ -64,12 +80,16 @@ struct CaptionOverlay: View {
             }
             .font(.system(size:13,weight:.semibold))
             .foregroundStyle(mint)
-            .frame(height:22).overlay(DragArea()).help("Перетягніть панель за заголовок")
+            .frame(height:22).overlay(DragArea())
+            .accessibilityElement(children:.combine)
+            .help(model.captionPassThrough ? "Повернути взаємодію можна через меню Background Context у смузі меню macOS." :
+                status + ". Перетягніть за заголовок. Чат і зупинка слухання доступні в меню macOS.")
             CaptionText(lines:text,online:!model.isLocal)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             if let item = model.overlayContext, let source = model.previewSource ?? item.hits.first {
                 HStack {
-                    CaptionAction(title:source.overlayTitle,icon:model.previewSource == nil ? "doc.text" : "chevron.up") {
+                    CaptionAction(title:source.overlayTitle,icon:model.previewSource == nil ? "doc.text" : "chevron.up",
+                                  tip:model.previewSource == nil ? OverlayHelp.preview : OverlayHelp.close) {
                         if model.previewSource == nil { model.inspectSource(item.id) } else { model.closePreview() }
                     }.frame(height:21).overlayCheck(model,source.overlayTitle)
                         .onHover { inside in
@@ -78,6 +98,7 @@ struct CaptionOverlay: View {
                     Spacer(minLength:4)
                     if model.previewSource != nil, let action = model.originalAction(source) {
                         Button(action) { model.openOriginal(source) }.buttonStyle(.plain).fixedSize()
+                            .help(OverlayHelp.original(source))
                     }
                 }.foregroundStyle(mint).font(.system(size:13,weight:.semibold))
                 if let selected = model.overlay.preview {
@@ -88,13 +109,13 @@ struct CaptionOverlay: View {
                     HStack {
                         if item.hits.count > 1 {
                             Button { model.inspectSource(item.id,index:selected.index-1) } label: { Image(systemName:"chevron.left") }
-                                .disabled(selected.index == 0).accessibilityLabel("Попереднє джерело")
+                                .disabled(selected.index == 0).accessibilityLabel("Попереднє джерело").help(OverlayHelp.previous)
                             Text("\(selected.index+1) із \(item.hits.count)")
                             Button { model.inspectSource(item.id,index:selected.index+1) } label: { Image(systemName:"chevron.right") }
-                                .disabled(selected.index+1 == item.hits.count).accessibilityLabel("Наступне джерело")
+                                .disabled(selected.index+1 == item.hits.count).accessibilityLabel("Наступне джерело").help(OverlayHelp.next)
                         }
                         Spacer()
-                        CaptionAction(title:"Закрити уривок") { model.closePreview() }.fixedSize().overlayCheck(model,"Закрити уривок")
+                        CaptionAction(title:"Закрити уривок",tip:OverlayHelp.close) { model.closePreview() }.fixedSize().overlayCheck(model,"Закрити уривок")
                     }.buttonStyle(.plain).foregroundStyle(mint).font(.system(size:13,weight:.semibold))
                 }
             }
@@ -125,6 +146,8 @@ struct MiniPanel: View {
                             .lineLimit(2).frame(maxWidth:.infinity,alignment:.leading)
                         Text(line.stamp).font(.system(size:10.5).monospacedDigit())
                             .foregroundStyle(.secondary).fixedSize()
+                            .accessibilityLabel("Час репліки").accessibilityValue(line.stamp)
+                            .help("Час репліки · " + line.label)
                     }
                 }
             }
@@ -153,23 +176,26 @@ struct MiniPanel: View {
             .padding(.leading,4)
             .frame(height:27)
             .overlay(DragArea())
-            .help("Перетягніть мініпанель")
+            .accessibilityElement(children:.ignore).accessibilityLabel("Стан мініпанелі").accessibilityValue(status)
+            .help(status + ". Перетягніть мініпанель за заголовок.")
             if model.windowSession != nil {
                 Button { model.stopWindow() } label: { Image(systemName:"rectangle.slash") }
-                    .accessibilityLabel("Зупинити захоплення вікна")
+                    .accessibilityLabel("Зупинити захоплення вікна").help(AudioControlHelp.stopWindow)
             }
             if model.active {
                 if model.canFinishMeeting {
                     Button { model.finishMeeting() } label: { Image(systemName:"checklist") }
-                        .help("Завершити й підсумувати").accessibilityLabel("Завершити й підсумувати")
+                        .help(AudioControlHelp.finish).accessibilityLabel("Завершити й підсумувати")
                 }
                 Button { model.stop() } label: {
                     Label("Стоп",systemImage:"stop.fill")
                         .font(.system(size:12,weight:.semibold)).padding(.horizontal,11).frame(height:26)
                         .foregroundStyle(.red).background(Color.red.opacity(0.10),in:Capsule())
                 }.buttonStyle(.plain).accessibilityLabel("Зупинити слухання").overlayCheck(model,"Зупинити слухання")
+                    .help(AudioControlHelp.stop)
             } else {
                 Button("Відкрити чат") { model.openChat?() }.buttonStyle(.plain).foregroundStyle(Color.lagoon)
+                    .help("Розгорнути чат і перейти до поля запиту.")
             }
             LayoutMenu(model:model)
         }
@@ -182,6 +208,7 @@ struct MiniPanel: View {
                         .font(.system(size:12.5,weight:.semibold))
                     if model.latestContext?.id != item.id {
                         Text("Є новіша").font(.caption).foregroundStyle(Color.primary.opacity(0.74))
+                            .help("Щоб побачити новішу відповідь, закрийте уривок, відкріпіть поточну й відведіть вказівник від джерела.")
                     }
                     Spacer()
                     if item.hint { TranslateHintButton(model:model,item:item) }
@@ -189,7 +216,8 @@ struct MiniPanel: View {
                     Button { model.togglePin(item.id) } label: {
                         Image(systemName:pinned ? "pin.fill" : "pin").frame(width:25,height:22).contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                        .help(pinned ? "Відкріпити" : "Закріпити")
+                        .help(pinned ? "Дозволити показ нових відповідей після закриття уривка." :
+                            "Залишити цей текст у мініпанелі, коли з’являться нові відповіді.")
                         .accessibilityLabel(pinned ? "Відкріпити" : "Закріпити").overlayCheck(model,pinned ? "Відкріпити" : "Закріпити")
                 }.foregroundStyle(Color.lagoon)
                 Text(item.text).font(.system(size:14,weight:.medium)).lineLimit(2)
@@ -204,6 +232,7 @@ struct MiniPanel: View {
                                 .lineLimit(1).truncationMode(.middle)
                                 .frame(height:22).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel(source.overlayTitle).overlayCheck(model,source.overlayTitle)
+                            .help(model.previewSource == nil ? OverlayHelp.preview : OverlayHelp.close)
                             .onHover { inside in
                                 if model.overlay.preview == nil {
                                     model.overlay.hoveredSource = inside ? item.id : nil
@@ -214,6 +243,7 @@ struct MiniPanel: View {
                     Button { model.discuss(item.id) } label: {
                         Label("Уточнити",systemImage:"bubble.left").fixedSize().frame(height:22)
                     }.buttonStyle(.plain).accessibilityLabel("Уточнити").overlayCheck(model,"Уточнити")
+                        .help("Перейти до цього повідомлення в чаті. Запит можна написати й надіслати самостійно.")
                 }.font(.system(size:12,weight:.medium)).foregroundStyle(Color.lagoon)
                 if let source = model.previewSource, let selection = model.overlay.preview {
                     preview(item,selection:selection,source:source)
@@ -232,11 +262,11 @@ struct MiniPanel: View {
             Divider()
             HStack(spacing:6) {
                 Text(source.location.isEmpty ? source.title : source.location)
-                    .font(.caption).lineLimit(1).truncationMode(.middle).help(source.location)
+                    .font(.caption).lineLimit(1).truncationMode(.middle).help(source.location.isEmpty ? source.title : source.location)
                 Spacer(minLength:0)
                 Button { model.closePreview() } label: {
                     Image(systemName:"xmark").frame(width:22,height:22)
-                }.buttonStyle(.plain).accessibilityLabel("Закрити уривок").overlayCheck(model,"Закрити уривок")
+                }.buttonStyle(.plain).accessibilityLabel("Закрити уривок").help(OverlayHelp.close).overlayCheck(model,"Закрити уривок")
             }.foregroundStyle(.secondary)
             ScrollView {
                 Text(source.detail.isEmpty ? source.title : source.detail)
@@ -247,15 +277,15 @@ struct MiniPanel: View {
                 if item.hits.count > 1 {
                     Button { model.inspectSource(item.id,index:selection.index-1) } label: {
                         Image(systemName:"chevron.left")
-                    }.disabled(selection.index == 0).accessibilityLabel("Попереднє джерело")
+                    }.disabled(selection.index == 0).accessibilityLabel("Попереднє джерело").help(OverlayHelp.previous)
                     Text("\(selection.index+1) із \(item.hits.count)").monospacedDigit()
                     Button { model.inspectSource(item.id,index:selection.index+1) } label: {
                         Image(systemName:"chevron.right")
-                    }.disabled(selection.index+1 == item.hits.count).accessibilityLabel("Наступне джерело")
+                    }.disabled(selection.index+1 == item.hits.count).accessibilityLabel("Наступне джерело").help(OverlayHelp.next)
                 }
                 Spacer()
                 if let action = model.originalAction(source) {
-                    Button(action) { model.openOriginal(source) }
+                    Button(action) { model.openOriginal(source) }.help(OverlayHelp.original(source))
                 }
             }.controlSize(.small).font(.caption)
         }.frame(height:134)

@@ -66,13 +66,27 @@ extension InterfaceCheck {
         backdrop.setFrame(panel.frame,display:true)
         backdrop.orderFrontRegardless()
         panel.orderFrontRegardless()
-        func target() -> Int {
-            NSWindow.windowNumber(at:NSPoint(x:panel.frame.minX+35,y:panel.frame.maxY-52),belowWindowWithWindowNumber:0)
+        // A lock screen is always the global hit target. In this state only
+        // the in-process AppKit checks are meaningful. Do not inspect other
+        // windows. Keep the normal desktop checks mandatory when unlocked.
+        let locked = (CGSessionCopyCurrentDictionary() as? [String:Any])?["CGSSessionScreenIsLocked"] as? Bool == true
+        if locked { print("SKIP desktop hit order on locked Mac. Testing panel hit regions, mouse flags and responder chain locally.") }
+        func target() -> Int? {
+            if locked {return nil}
+            return NSWindow.windowNumber(at:NSPoint(x:panel.frame.minX+35,y:panel.frame.maxY-52),belowWindowWithWindowNumber:0)
+        }
+        func checkTarget(_ expected:NSWindow) throws {
+            if let number=target() {
+                guard number==expected.windowNumber else {throw UIError("Unexpected window receiving clicks")}
+            } else {
+                guard expected.isVisible,!expected.ignoresMouseEvents else {throw UIError("Local panel ignores clicks")}
+            }
         }
         model.revealHint?()
         try await capture("overlay-text")
-        print("Caption target",target(),"panel",panel.windowNumber,"enabled",menu.item(withTitle:"Зупинити слухання")?.isEnabled==true,"captions",model.captions.count,"overlay",model.overlayContext?.id == finding.id,"keyboard",panel.isKeyWindow)
-        guard target() == panel.windowNumber, !panel.ignoresMouseEvents, !panel.canBecomeKey, !panel.isKeyWindow, !panel.hasShadow, !panel.isOpaque,
+        print("Caption target",target() as Any,"panel",panel.windowNumber,"enabled",menu.item(withTitle:"Зупинити слухання")?.isEnabled==true,"captions",model.captions.count,"overlay",model.overlayContext?.id == finding.id,"keyboard",panel.isKeyWindow)
+        try checkTarget(panel)
+        guard !panel.ignoresMouseEvents, !panel.canBecomeKey, !panel.isKeyWindow, !panel.hasShadow, !panel.isOpaque,
               model.overlayContext?.id == finding.id, model.captions.count == 2,
               menu.item(withTitle:"Лише текст")?.state == .on,
               menu.item(withTitle:"Зупинити слухання")?.isEnabled == true else { throw UIError("Caption mode") }
@@ -123,13 +137,15 @@ extension InterfaceCheck {
         try select("Пропускати кліки крізь текст")
         for _ in 0..<25 {
             try await Task.sleep(for:.milliseconds(40))
-            if target() == backdrop.windowNumber && !panel.isKeyWindow { break }
+            if (locked || target() == backdrop.windowNumber) && !panel.isKeyWindow { break }
         }
-        print("Pass-through",panel.ignoresMouseEvents,panel.isKeyWindow,target(),backdrop.windowNumber,panel.windowNumber,panel.frame,backdrop.frame)
-        guard panel.ignoresMouseEvents, !panel.isKeyWindow, target() == backdrop.windowNumber else { throw UIError("Explicit click-through") }
+        print("Pass-through",panel.ignoresMouseEvents,panel.isKeyWindow,target() as Any,backdrop.windowNumber,panel.windowNumber,panel.frame,backdrop.frame)
+        try checkTarget(backdrop)
+        guard panel.ignoresMouseEvents, !panel.isKeyWindow else { throw UIError("Explicit click-through") }
         try select("Пропускати кліки крізь текст")
         try await Task.sleep(for:.milliseconds(160))
-        guard !panel.ignoresMouseEvents, target() == panel.windowNumber, !panel.isKeyWindow else { throw UIError("Recover text clicks") }
+        try checkTarget(panel)
+        guard !panel.ignoresMouseEvents, !panel.isKeyWindow else { throw UIError("Recover text clicks") }
         print("Caption PASS: clicked and copied words in speech and code, expanded source, restored click-through and normal clicks")
         try select("Мініпанель")
         try await capture("overlay-mini")
@@ -138,8 +154,9 @@ extension InterfaceCheck {
         try await capture("overlay-light")
         panel.appearance = oldAppearance
         try await Task.sleep(for:.milliseconds(150))
-        print("Window hit on mini reaches panel = \(target() == panel.windowNumber)")
-        guard target() == panel.windowNumber, !panel.ignoresMouseEvents, !panel.isKeyWindow, !panel.canBecomeKey, panel.isMovableByWindowBackground,
+        if !locked {print("Window hit on mini reaches panel = \(target() == panel.windowNumber)")}
+        try checkTarget(panel)
+        guard !panel.ignoresMouseEvents, !panel.isKeyWindow, !panel.canBecomeKey, panel.isMovableByWindowBackground,
               panel.frame.size == model.panelSize else { throw UIError("Mini window") }
         let miniFront = NSWorkspace.shared.frontmostApplication?.processIdentifier
         print("Focus at start",before ?? 0,"before mini click",miniFront ?? 0,"panel process",ProcessInfo.processInfo.processIdentifier)

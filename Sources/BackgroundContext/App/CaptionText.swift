@@ -92,6 +92,8 @@ struct CaptionText: NSViewRepresentable {
         guard state.rendered != lines || state.online != online, let view = scroll.documentView as? CaptionTextView else { return }
         state.rendered = lines
         state.online = online
+        view.setAccessibilityLabel(lines.first?.code == true ? "Уривок джерела" : "Останні репліки та підказка")
+        view.setAccessibilityHelp("Клацніть слово або виділіть текст і натисніть ⌘C, щоб скопіювати.")
         view.follow = online ? { url in NSWorkspace.shared.open(url) } : nil
         let text = Self.render(lines,online:online)
         view.textStorage?.setAttributedString(text)
@@ -123,6 +125,7 @@ struct CaptionText: NSViewRepresentable {
                     guard let url = m.url, CaptionTextView.allowed(url),
                           (line.text as NSString).substring(with:m.range).lowercased().hasPrefix("https://") else { continue }
                     content.addAttribute(.link,value:url,range:m.range)
+                    content.addAttribute(.toolTip,value:"Відкрити посилання в браузері.",range:m.range)
                 }
             }
             body.append(content)
@@ -136,6 +139,7 @@ struct CaptionText: NSViewRepresentable {
 struct CaptionAction:NSViewRepresentable {
     let title:String
     var icon:String? = nil
+    var tip:String? = nil
     let action:() -> Void
     final class Control:NSButton {
         var handler:(() -> Void)?
@@ -163,6 +167,7 @@ struct CaptionAction:NSViewRepresentable {
         button.attributedTitle = NSAttributedString(string:title,attributes:[.foregroundColor:mint,.font:NSFont.systemFont(ofSize:13,weight:.semibold)])
         button.image = icon.flatMap { NSImage(systemSymbolName:$0,accessibilityDescription:nil) }
         button.setAccessibilityLabel(title)
-        button.toolTip = title
+        button.toolTip = tip ?? title
+        button.setAccessibilityHelp(tip)
     }
 }

@@ -76,6 +76,8 @@ struct AnswerChoice {
     var history:Bool
     var strict:Bool
     var audit=false
+    var noSources: Bool { indices.isEmpty && !speech }
+    var questionOnly: Bool { noSources && !history && !strict }
 }
 struct AnswerPlan:Identifiable {
     let id=UUID()
@@ -88,9 +90,13 @@ struct AnswerPlan:Identifiable {
     var choice:AnswerChoice
     let render:(AnswerChoice)->String
     let finish:(AnswerChoice?)->Void
+    var heard:HeardSnapshot?
     mutating func include(_ index:Int, _ on:Bool) {
         guard selectable.contains(index) else {return}
-        if on {choice.indices.insert(index)}
+        if on {
+            if choice.noSources {choice.strict=true}
+            choice.indices.insert(index)
+        }
         else {
             choice.indices.remove(index)
             if hits[index].live == .transcript {choice.speech=false}
@@ -125,17 +131,22 @@ extension Assistant {
         answerPlan=nil
         plan.finish(choice)
     }
-    func reviewSources(question:String, hits:[SourceHit], safe:[SourceHit], meeting:String, prior:String,
+    func reviewSources(question:String, hits:[SourceHit], safe:[SourceHit], meeting:String, prior:String, heard:HeardSnapshot?=nil,
                        render:@escaping(AnswerChoice)->String) async -> AnswerChoice? {
         let defaults=Set(safe.indices.filter{!safe[$0].detail.isEmpty})
         let selectable=defaults.union(hits.indices.filter{canOfferOnce(hits[$0])})
-        let selection=AnswerChoice(indices:defaults,speech:!meeting.isEmpty,history:!prior.isEmpty,strict:true)
+        // Keep specific claims (ownership, ticket identifiers, source-scoped requests) grounded.
+        // With no approved evidence, a general question can still be sent on its own.
+        let evidence = !defaults.isEmpty || !meeting.isEmpty
+        let selection=AnswerChoice(indices:defaults,speech:!meeting.isEmpty,
+                                   history:!prior.isEmpty && (ResearchText.isFollowUp(question) || evidence && (heard == nil || !prefs.includeSystem)),
+                                   strict:evidence || heard != nil || AnswerScope.requiresEvidence(question))
         let token=session
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 guard !Task.isCancelled, token==session, answerPlan==nil else {continuation.resume(returning:nil);return}
                 answerPlan=AnswerPlan(question:question,agent:chatAgent.title,hits:hits,meeting:meeting,prior:prior,
-                                      selectable:selectable,choice:selection,render:render,finish:{continuation.resume(returning:$0)})
+                                      selectable:selectable,choice:selection,render:render,finish:{continuation.resume(returning:$0)},heard:heard)
             }
         } onCancel: {
             Task { @MainActor [weak self] in
@@ -163,16 +174,45 @@ struct EvidenceReviewView:View {
                 Label(plan.agent,systemImage:"network").font(.caption)
             }
             Text(plan.question).lineLimit(3).textSelection(.enabled)
+            if let snap=plan.heard {HeardControls(model:model,plan:plan,snap:snap)}
+            Toggle("Лише за джерелами",isOn:flag(\.strict))
+                .help("Потрібна відповідь із посиланнями на позначені матеріали. Для загальної відповіді вимкніть і зніміть позначки.")
+                .overlayCheck(model,"answer-strict")
+            if plan.choice.noSources {
+                Text(plan.choice.strict
+                     ? "Виберіть уривок. Для загальної відповіді вимкніть «Лише за джерелами»."
+                     : plan.choice.questionOnly
+                       ? "Агент отримає лише запитання. Файли, правила проєкту й історія залишаться на Mac."
+                       : "Агент отримає запитання й вибрану історію чату.")
+                  .font(.callout).foregroundStyle(plan.choice.strict ? Color.orange : Color.secondary)
+                  .fixedSize(horizontal:false,vertical:true)
+            }
+            if !plan.prior.isEmpty {
+                Toggle("Додати історію чату",isOn:flag(\.history))
+                    .help("Додати лише показаний фрагмент чату. Повторно перевірте його перед надсиланням.")
+            }
             Divider()
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
-                    Text("Позначені уривки отримає агент. Вибір діє один раз. Нотатки й задачі залишаються на Mac.").font(.callout).foregroundStyle(.secondary)
-                    if plan.hits.isEmpty {
-                        Text("Джерел не знайдено. Щоб дозволити загальну відповідь без доказів, вимкніть «Лише за джерелами».").font(.callout).foregroundStyle(.orange)
-                    } else if plan.choice.indices.isEmpty && !plan.choice.speech {
-                        Text("Оберіть уривок або натисніть «Лише уривки» для перегляду без агента.").font(.callout).foregroundStyle(.secondary)
+                    if !plan.meeting.isEmpty {
+                        Toggle("Додати відібрані репліки",isOn:Binding(get:{plan.choice.speech},set:{ value in
+                            guard var next=model.answerPlan,next.id==plan.id else {return}
+                            next.includeConversation(value);model.answerPlan=next
+                        })).help("Додати саме показані нижче фрази з часовими позначками. Нові репліки потребують оновлення.")
+                        Text(plan.meeting).font(.callout).textSelection(.enabled).fixedSize(horizontal:false, vertical:true)
+                            .padding(8).background(Color.tintPanel,in:RoundedRectangle(cornerRadius:9))
                     }
-                    ForEach(Array(plan.hits.enumerated()),id:\.offset) { i,h in
+                    if !plan.prior.isEmpty {
+                        DisclosureGroup("Збіги в чаті") {
+                            Text(plan.prior).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                        }.help("Переглянути фрагмент історії, який можна додати до запитання")
+                    }
+                    if plan.hits.isEmpty {
+                        Text("Збігів у джерелах немає.").foregroundStyle(.secondary).font(.callout)
+                    } else {
+                        Text("Агент отримає позначені уривки для цього запиту.").font(.callout).foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(plan.hits.enumerated()).filter{$0.element.live != .transcript || plan.meeting.isEmpty},id:\.offset) { i,h in
                         VStack(alignment:.leading,spacing:4) {
                             Toggle("[\(i+1)] "+h.title,isOn:Binding(get:{plan.choice.indices.contains(i)},set:{ on in
                                 guard plan.selectable.contains(i),var next=model.answerPlan,next.id==plan.id else {return}
@@ -183,12 +223,6 @@ struct EvidenceReviewView:View {
                             Text(String(h.detail.prefix(450))).font(.callout).textSelection(.enabled)
                         }.padding(9).frame(maxWidth:.infinity,alignment:.leading).background(Color.tintPanel,in:RoundedRectangle(cornerRadius:10)).panelHover()
                     }
-                    if !plan.meeting.isEmpty {Toggle("Додати весь відібраний контекст розмови",isOn:Binding(get:{plan.choice.speech},set:{ value in
-                        guard var next=model.answerPlan,next.id==plan.id else {return}
-                        next.includeConversation(value);model.answerPlan=next
-                    }))}
-                    if !plan.prior.isEmpty {Toggle("Додати історію чату",isOn:flag(\.history))}
-                    Toggle("Лише за джерелами",isOn:flag(\.strict))
                     if plan.choice.strict && !plan.choice.indices.isEmpty {
                         Toggle("Додатково звірити кожне твердження",isOn:flag(\.audit))
                         Text("Другий запит до того самого агента містить твердження відповіді й процитовані уривки. Можлива додаткова оплата провайдера.").font(.caption).foregroundStyle(.secondary)
@@ -200,11 +234,13 @@ struct EvidenceReviewView:View {
             }
             Divider()
             HStack {
-                Button("Назад") {model.input=plan.question; model.cancelReply()}
+                Button("Назад") {if model.input.isEmpty {model.input=plan.question}; model.cancelReply()}.help("Скасувати надсилання. Повернути запитання в чат.").overlayCheck(model,"cancel-answer")
                 Spacer()
-                Button("Лише уривки") {model.closePlan()}
-                Button(plan.choice.audit && plan.choice.strict && !plan.choice.indices.isEmpty ? "Два запити" : "Надіслати раз") {model.closePlan(plan.choice)}.buttonStyle(.borderedProminent)
-                    .disabled(plan.choice.strict && plan.choice.indices.isEmpty && !plan.choice.speech)
+                Button("Лише пошук") {model.closePlan()}.help("Переглянути збіги без запиту до агента").overlayCheck(model,"excerpts-only")
+                Button(plan.choice.questionOnly ? "Запитати без джерел" : plan.choice.audit && plan.choice.strict && !plan.choice.indices.isEmpty ? "Два запити" : "Надіслати раз") {model.closePlan(plan.choice)}.buttonStyle(.borderedProminent)
+                    .disabled(plan.choice.strict && plan.choice.noSources)
+                    .help(plan.choice.strict && plan.choice.noSources ? "Виберіть джерело або вимкніть «Лише за джерелами»." : "Передати вибраний контекст і запитання для відповіді")
+                    .overlayCheck(model,"confirm-answer")
             }
         }.padding(15)
     }

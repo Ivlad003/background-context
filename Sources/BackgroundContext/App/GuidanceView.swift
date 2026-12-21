@@ -87,6 +87,7 @@ struct GuidanceView: View {
             } else {
                 HStack {
                     Button("Скасувати") { reset() }.buttonStyle(.link)
+                        .help("Залишити наявні записи без змін і повернутися до переліку.")
                     Spacer()
                     Label(scope, systemImage: projectScope ? "pin.fill" : "globe").lineLimit(1)
                 }.font(.callout)
@@ -107,6 +108,7 @@ struct GuidanceView: View {
         }
         .pickerStyle(.segmented).labelsHidden().disabled(model.project == nil)
         .onChange(of: projectScope) { _, _ in search = "" }
+            .accessibilityLabel("Область дії налаштувань").help(model.project == nil ? "Закріпіть папку для окремих налаштувань проєкту." : "Виберіть загальний рівень або поточний проєкт. Записи проєкту мають пріоритет.")
         if let project = model.project {
             Label(project.name, systemImage: "pin.fill").font(.callout).lineLimit(1)
             note("Проєктний запис із такою самою назвою замінює глобальний, навіть коли вимкнений.")
@@ -115,11 +117,13 @@ struct GuidanceView: View {
         }
         HStack(spacing: 6) {
             Button { reset(); screen = .edit } label: { Label("Додати", systemImage: "plus") }
+                .accessibilityLabel("Додати запис · \(section.rawValue)").help("Створити новий запис на вибраному рівні.")
             Button(section == .glossary ? "Імпорт JSON…" : section == .skills ? "SKILL.md…" : "Імпорт .md…") { importFile() }
+                .accessibilityLabel("Імпортувати з файлу · \(section.rawValue)").help(section == .glossary ? "Переглянути терміни з локального файлу JSON перед додаванням." : "Переглянути зміст Markdown перед додаванням. Команди з файлу не виконуються.")
             if section == .glossary {
                 Button("Експорт…") { exportTerms() }
                     .disabled(base.terms.isEmpty)
-                    .help("Експортувати всі терміни вибраного рівня у JSON")
+                    .accessibilityLabel("Експортувати словник").help(base.terms.isEmpty ? "Спочатку додайте терміни на цьому рівні." : "Зберегти всі терміни вибраного рівня у файлі JSON.")
             }
         }.disabled(model.locked)
         DisclosureGroup("Що зараз діє", isExpanded: $preview) {
@@ -128,12 +132,13 @@ struct GuidanceView: View {
                     .padding(.vertical, 6)
             }
         }
+            .help("Переглянути активні записи з урахуванням пріоритету проєкту без запиту до моделі.")
         let entries = rows(base)
         let keys = otherNames
         let matches = entries.filter {
             search.trimmed.isEmpty || ($0.name + " " + $0.detail).localizedCaseInsensitiveContains(search.trimmed)
         }
-        if entries.count > 5 || !search.isEmpty { TextField("Знайти за назвою або змістом", text: $search) }
+        if entries.count > 5 || !search.isEmpty { TextField("Знайти за назвою або змістом", text: $search).accessibilityLabel("Пошук у записах").help("Шукати на вибраному рівні за назвою або змістом запису.") }
         if matches.isEmpty {
             note(entries.isEmpty ? "Тут ще немає записів. Додайте свій або імпортуйте з файлу." : "Збігів немає.")
         }
@@ -151,10 +156,11 @@ struct GuidanceView: View {
                     open(row, screen: .review)
                     enabled.wrappedValue = value
                 })).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    .accessibilityLabel("Застосовувати запис \(row.name)").help("Переглянути, як зміна вплине на запити, перед підтвердженням.")
                 Text(verbatim: row.name).font(.headline).lineLimit(2)
                 Spacer(minLength: 0)
                 if !projectScope && !masked && model.project != nil {
-                    Glyph("square.on.square", "Створити проєктну копію") { open(row, screen: .edit, copy: true) }
+                    Glyph("square.on.square", "Створити копію «\(row.name)» для цього проєкту") { open(row, screen: .edit, copy: true) }
                 }
                 Glyph("pencil", "Редагувати \(row.name)") { open(row, screen: .edit) }
                 Glyph("trash", "Видалити \(row.name)") { open(row, screen: .remove) }
@@ -192,21 +198,31 @@ struct GuidanceView: View {
 
     @ViewBuilder private var editor: some View {
         field(section == .glossary ? "Канонічна назва" : "Назва", name)
+            .help(section == .glossary ? "Укажіть основне написання терміна після розпізнавання." : "Укажіть унікальну назву на вибраному рівні.")
         switch section {
         case .skills:
             field("Коли застосовувати", $skill.description, lines: 3)
+                .help("Опишіть, для яких питань варто пропонувати цю навичку.")
             field("Кроки", $skill.steps, lines: 8)
+                .help("Перелічіть дії для вибраної навички в порядку виконання.")
             field("Очікуваний результат", $skill.expected, lines: 4)
+                .help("Опишіть потрібну відповідь або критерій готовності.")
         case .rules:
             field("Текст правила", $rule.text, lines: 10)
+                .help("Уведіть додаткову інструкцію без секретів. Активні правила можуть отримати моделі.")
         case .glossary:
             note("Варіанти написання та пов’язані слова відокремлюйте комою або новим рядком.")
             field("Варіанти українською", $term.ukrainian, lines: 3)
+                .help("Перелічіть українські написання й варіанти вимови через кому або з нового рядка.")
             field("Варіанти англійською", $term.english, lines: 3)
+                .help("Перелічіть англійські написання й варіанти вимови через кому або з нового рядка.")
             field("Пояснення", $term.explanation, lines: 4)
+                .help("Коротко поясніть значення терміна для запитів, у яких він трапляється.")
             field("Пов’язані слова", $term.related, lines: 3)
+                .help("Додайте споріднені назви для пошуку на Mac.")
         }
         Toggle("Увімкнути після збереження", isOn: enabled)
+            .help("Залиште вимкненим, щоб зберегти запис без застосування.")
         let problem = issue
         if let problem { note(problem) }
         Button("Переглянути зміни") {
@@ -214,6 +230,7 @@ struct GuidanceView: View {
             screen = .review
         }
         .buttonStyle(.borderedProminent).disabled(problem != nil)
+            .help(problem ?? "Перевірити майбутні зміни перед збереженням.")
     }
 
     private func field(_ label: String, _ value: Binding<String>, lines: Int = 1) -> some View {
@@ -238,6 +255,7 @@ struct GuidanceView: View {
                 ForEach($pending) { $entry in
                     VStack(alignment: .leading, spacing: 5) {
                         Toggle(entry.name, isOn: $entry.enabled)
+                            .accessibilityLabel("Увімкнути термін \(entry.name)").help("Виберіть, чи застосовувати термін після імпорту.")
                         termDetail(entry)
                         if keys.contains(GuidanceProfile.key(entry.name)) { masking }
                     }.padding(8).background(Color.tintPanel, in: RoundedRectangle(cornerRadius: 10))
@@ -254,7 +272,7 @@ struct GuidanceView: View {
             case .rules: detail("Правило", rule.text)
             case .glossary: termDetail(term)
             }
-            if screen != .remove { Toggle("Увімкнути", isOn: enabled) }
+            if screen != .remove { Toggle("Увімкнути", isOn: enabled).accessibilityLabel("Увімкнути запис \(name.wrappedValue)").help("Перевірити дію запису в прикладі перед збереженням.") }
             if otherNames.contains(GuidanceProfile.key(name.wrappedValue)) { masking }
         }
         Divider()
@@ -265,12 +283,14 @@ struct GuidanceView: View {
             note("В онлайн-режимі активні інструкції та терміни можуть увійти до запиту моделі. Не додавайте секретів.")
         }
         HStack {
-            if screen == .review { Button("Редагувати") { screen = .edit } }
+            if screen == .review { Button("Редагувати") { screen = .edit }.help("Повернутися до полів запису.") }
             Spacer()
             if screen == .remove {
                 Button("Видалити", role: .destructive) { save() }
+                    .accessibilityLabel("Видалити запис \(name.wrappedValue)").help("Прибрати запис лише з вибраного рівня.")
             } else {
                 Button("Застосувати") { save() }.buttonStyle(.borderedProminent)
+                    .accessibilityLabel("Застосувати зміни · \(section.rawValue)").help("Зберегти перевірені зміни на вибраному рівні.")
             }
         }.disabled(model.locked || (projectScope && model.project == nil))
     }
@@ -414,6 +434,7 @@ private struct GuidanceSample: View {
                     Text("Без навички").tag(nil as UUID?)
                     ForEach(profile.skills) { item in Text(item.name).tag(Optional(item.id)) }
                 }
+                    .accessibilityLabel("Навичка для попереднього перегляду").help("Вибрати навичку лише для локального прикладу.")
             }
             if profile.rules.isEmpty && current == nil {
                 Text("Додаткових інструкцій немає.").font(.callout).foregroundStyle(.secondary)
@@ -425,10 +446,12 @@ private struct GuidanceSample: View {
                             .fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
                     }
                 }
+                    .help("Показати спільний текст активних правил і вибраної навички без звернення до моделі.")
             }
             if !profile.terms.isEmpty {
                 Text("Приклад голосової фрази").font(.callout).foregroundStyle(.secondary)
                 TextField("Введіть фразу", text: $sample, axis: .vertical).lineLimit(1...3)
+                    .accessibilityLabel("Фраза для перевірки словника").help("Введіть до 1000 символів, щоб перевірити заміни та пояснення термінів на Mac.")
                     .onChange(of: sample) { _, value in
                         if value.count > 1000 { sample = String(value.prefix(1000)) }
                     }

@@ -266,21 +266,23 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             statusMenu.addItem(result)
             return result
         }
-        entry("Відкрити чат     ⌃⌥Пробіл", #selector(showChat))
+        entry("Відкрити чат     ⌃⌥Пробіл", #selector(showChat)).toolTip = "Розгорнути чат і перейти до поля запиту. Голосовий діалог завершиться."
         stopWindowItem = entry("Зупинити захоплення вікна", #selector(endWindow))
+        stopWindowItem?.toolTip = AudioControlHelp.stopWindow
         finishItem = entry("Завершити й підсумувати", #selector(finishAudio))
         stopItem = entry("Зупинити слухання", #selector(stopAudio))
         statusMenu.addItem(.separator())
         for layout in PanelLayout.allCases {
             let row = entry(layout.rawValue,#selector(selectLayout(_:)))
             row.image = NSImage(systemSymbolName:layout.symbol,accessibilityDescription:nil)
+            row.toolTip = layout.helpText
             layoutItems[layout] = row
         }
         statusMenu.addItem(.separator())
         clickThroughItem = entry("Пропускати кліки крізь текст", #selector(toggleCaptionClicks))
-        entry("Налаштування…", #selector(settings))
-        entry("Перевірити оновлення…", #selector(checkForUpdates))
-        entry("Вийти", #selector(quit))
+        entry("Налаштування…", #selector(settings)).toolTip = "Відкрити налаштування Background Context на сторінці голосу."
+        entry("Перевірити оновлення…", #selector(checkForUpdates)).toolTip = "Перевірити, чи доступна новіша версія Background Context."
+        entry("Вийти", #selector(quit)).toolTip = "Закрити Background Context і припинити слухання. Тимчасові репліки буде очищено."
         item?.menu = statusMenu
         syncMenu()
     }
@@ -288,10 +290,16 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         for (layout,row) in layoutItems { row.state = assistant.layout == layout ? .on : .off }
         clickThroughItem?.isHidden = assistant.layout != .text
         clickThroughItem?.state = assistant.captionPassThrough ? .on : .off
+        clickThroughItem?.toolTip = assistant.captionPassThrough ?
+            "Повернути виділення тексту й кнопки джерел у режимі «Лише текст»." :
+            "Передавати кліки вікну під текстом. Щоб повернути взаємодію, вимкніть цей пункт у меню."
         stopWindowItem?.isEnabled = assistant.windowSession != nil
         finishItem?.title = assistant.meetingReview == nil ? "Завершити й підсумувати" : "Огляд зустрічі"
         finishItem?.isEnabled = assistant.canFinishMeeting || assistant.meetingReview != nil
+        finishItem?.toolTip = assistant.meetingReview != nil ? "Повернутися до незбереженого огляду зустрічі." :
+            assistant.canFinishMeeting ? AudioControlHelp.finish : "Для огляду потрібна хоча б одна розпізнана репліка під час слухання."
         stopItem?.isEnabled = assistant.active || assistant.continuous
+        stopItem?.toolTip = assistant.continuous ? "Завершити голосовий діалог і зупинити озвучення." : AudioControlHelp.stop
         let receiving=assistant.listening && !assistant.recognizing
         let title = "Background Context · " + (receiving ? assistant.listeningLabel : "Мікрофон вимкнено")
         item?.button?.image = NSImage(systemSymbolName: receiving ? "waveform.circle.fill" : "waveform.circle",

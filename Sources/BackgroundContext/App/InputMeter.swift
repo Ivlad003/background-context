@@ -87,12 +87,18 @@ struct RoomMic:View {
             DeviceRoutes(app:app)
             if app.listening && !app.recognizing {
                 TimelineView(.periodic(from:.now,by:0.12)) { _ in
-                    ProgressView(value:app.signal.power).frame(width:70).tint(.mint).accessibilityLabel("Рівень входу")
+                    ProgressView(value:app.signal.power).frame(width:70).tint(.mint).accessibilityLabel("Рівень сигналу мікрофона")
+                        .help("Говоріть у вибраний мікрофон. Якщо індикатор не рухається, перевірте пристрій і гучність входу.")
                 }
             } else if !app.microphoneOff {
                 Button("Перевірити вхід"){app.measureInput()}.buttonStyle(.plain).foregroundStyle(.mint)
-                    .disabled(app.continuous || app.active || app.busy || app.loadingVoice).help(AVCaptureDevice.authorizationStatus(for:.audio) == .authorized ?
-                        "Доступ дозволено. Лише рівень сигналу, без розпізнавання." : "Потрібен дозвіл macOS на мікрофон. Перевірка без розпізнавання.")
+                    .disabled(app.continuous || app.active || app.busy || app.loadingVoice)
+                    .accessibilityLabel("Перевірити сигнал мікрофона")
+                    .help(app.continuous || app.active || app.busy || app.loadingVoice ?
+                        "Завершіть діалог або дочекайтеся відповіді, щоб перевірити вхід." :
+                        AVCaptureDevice.authorizationStatus(for:.audio) == .authorized ?
+                        "Коротко ввімкнути мікрофон і виміряти рівень сигналу на Mac без розпізнавання." :
+                        "Для перевірки на Mac потрібен дозвіл macOS на мікрофон. Звук не надсилається.")
             }
         }.font(.caption).foregroundStyle(.white.opacity(0.87)).padding(.top,8).onAppear{app.refreshRoutes()}
     }

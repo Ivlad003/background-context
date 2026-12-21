@@ -12,6 +12,7 @@ struct MeetingSearch {
     let citations: [SourceHit]
 
     private let focusedQuote: TimedLine?
+    var matchID: UUID? {focusedQuote?.id}
     private let overview: Bool
     let limited: Bool
     private let missingIdentifier: Bool
@@ -80,7 +81,7 @@ struct MeetingSearch {
         return result.sorted().map { transcript[$0] }
     }
 
-    init(query:String, transcript:[TimedLine], frames:[WindowText], voice:Bool) {
+    init(query:String, transcript:[TimedLine], frames:[WindowText], voice:Bool, liveSession:Bool=false, anchor:UUID?=nil) {
         let lower = query.lowercased()
         let figma = lower.contains("figma"), plaud = lower.contains("plaud")
         requestedSource = figma == plaud ? nil : (plaud ? .plaud : .figma)
@@ -123,8 +124,23 @@ struct MeetingSearch {
         for (i,_) in candidates.prefix(3) {
             priority += Array(max(0,i-1)...min(transcript.count-1,i+1))
         }
-        if !exactMissing && (meeting || follow || voice || visual) && !summary {
+        if liveSession && !exactMissing && !summary {
+            // Use a fresh line as well as older literal matches. A code-specific
+            // question without a speech match must not acquire unrelated audio.
+            let useTail = target == nil && (meeting || !AnswerScope.requiresEvidence(query))
+            if target != nil,let i=transcript.indices.last,rank(transcript[i].text)>0 {priority.insert(i,at:min(1,priority.count))}
+            // Keep matching passages even after later, unrelated remarks. For a
+            // deictic question include the turn that was audible when typing began.
+            if useTail,let anchor,let i=transcript.firstIndex(where:{$0.id == anchor}) {
+                priority += Array(max(0,i-1)...min(transcript.count-1,i+1))
+            }
+            if useTail {priority += transcript.indices.suffix(4).reversed()}
+        } else if !exactMissing && (meeting || follow || voice || visual) && !summary {
             priority += transcript.indices.suffix(10).reversed()
+        }
+        if liveSession {
+            var seen=Set<Int>()
+            priority=Array(priority.filter{seen.insert($0).inserted}.prefix(6))
         }
         let lines = Self.passages(transcript,priority:priority)
         let best = target ?? (summary ? lines.first : nil)
@@ -151,10 +167,18 @@ struct MeetingSearch {
             let detail = String((relevant.isEmpty ? rows : relevant).joined(separator:" · ").prefix(430))
             refs.append(SourceHit(title:"Вікно · " + frame.stamp,detail:detail,location:"",score:1,live:.window))
         }
-        let focusedTranscript = meeting || follow || best != nil
+        let focusedTranscript = meeting || follow || best != nil || liveSession
         if focusedTranscript, let quote = best ?? lines.last(where:{ $0.source == .application }) ?? lines.last {
             let hit = SourceHit(title:"Розмова · \(quote.stamp) · \(quote.speaker)",detail:excerpt(quote.text),location:"",score:1,live:.transcript)
             refs.insert(hit,at:visual ? refs.count : 0)
+        }
+        if liveSession && !summary,let target {
+            for line in lines where line.id != target.id && refs.count<3 {
+                let title="Розмова · "+line.stamp+" · "+line.speaker
+                if !refs.contains(where:{$0.title==title}) {
+                    refs.append(SourceHit(title:title,detail:excerpt(line.text),location:"",score:1,live:.transcript))
+                }
+            }
         }
         if summary && target == nil {
             for quote in lines where refs.count < 4 && quote.id != best?.id {

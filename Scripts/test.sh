@@ -7,3 +7,4 @@ binary="$(swift build --show-bin-path)/BackgroundContext"
 "$binary" --interface-check
 "$binary" --interface-check --daily-check
 "$binary" --interface-check --app-audio-check
+"$binary" --interface-check --answer-check

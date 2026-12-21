@@ -87,14 +87,16 @@ struct MeetingReviewView: View {
                     Label("Огляд зустрічі",systemImage:"text.badge.checkmark").font(.headline)
                     Spacer()
                     Button("Згорнути") { model.meetingReviewVisible = false }
-                        .buttonStyle(.link).help("Повернутися до чату й залишити огляд у пам’яті")
+                        .buttonStyle(.link).accessibilityLabel("Згорнути огляд зустрічі").help("Повернутися до чату й залишити огляд у пам’яті")
                     Glyph("trash","Видалити огляд без збереження") { confirmDelete = true }
                 }.padding(.horizontal,14)
                 MeetingReviewEditor(model:model,review:review)
             }
             .alert("Видалити незбережений огляд?",isPresented:$confirmDelete) {
                 Button("Скасувати",role:.cancel) {}
+                    .help("Залишити огляд у пам’яті для подальшого редагування.")
                 Button("Видалити",role:.destructive) { model.discardMeetingReview() }
+                    .help("Видалити незбережені репліки. Збережені картки й нотатки залишаться.")
             } message: { Text("Відновити ці репліки буде неможливо. Збережені картки й нотатки залишаться.") }
         }
     }
@@ -110,6 +112,7 @@ private struct MeetingReviewEditor: View {
         let count = review.selected.count
         VStack(alignment:.leading,spacing:7) {
             TextField("Назва зустрічі",text:$review.title)
+                .help("Укажіть назву, за якою зможете знайти цей підсумок.")
             Text("\(review.range) · Реплік \(review.count)")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             if review.overflow {
@@ -128,6 +131,7 @@ private struct MeetingReviewEditor: View {
                     Text(kind.rawValue).tag(Optional(kind))
                 }
             }.pickerStyle(.segmented).labelsHidden()
+                .accessibilityLabel("Фільтр пунктів зустрічі").help("Відфільтрувати пункти за типом без зміни позначок у підсумку.")
         }.padding(.horizontal,14)
         Divider()
         ScrollView {
@@ -147,17 +151,19 @@ private struct MeetingReviewEditor: View {
                 if filter == nil && count > 0 && count < review.items.count {
                     Button(showOther ? "Приховати непозначені" : "Переглянути всі репліки") { showOther.toggle() }
                         .buttonStyle(.link)
+                            .help(showOther ? "Показати лише позначені пункти." : "Звірити решту реплік і додати пропущені пункти.")
                 }
             }.padding(.horizontal,14).padding(.bottom,6)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
         Divider()
         HStack {
             Button("Копіювати") { model.copyMeetingReview() }
+                .accessibilityLabel("Скопіювати підсумок зустрічі").help(model.locked ? "Дочекайтеся завершення поточної дії." : count == 0 ? "Позначте хоча б один пункт." : "Скопіювати лише позначені пункти зустрічі.")
             Spacer()
             if let project = model.project {
                 Button("Зберегти · \(count)") { model.commitMeetingReview() }
                     .buttonStyle(.borderedProminent)
-                    .help("Зберегти позначені пункти в нотатках проєкту \(project.name)")
+                    .accessibilityLabel("Зберегти позначені пункти · \(count)").help(model.locked ? "Дочекайтеся завершення поточної дії." : count == 0 ? "Позначте хоча б один пункт." : "Зберегти позначені пункти в нотатках проєкту \(project.name).")
             } else {
                 Text("Без проєкту доступне копіювання").font(.caption).foregroundStyle(.secondary)
             }
@@ -175,6 +181,7 @@ private struct ReviewRow: View {
         VStack(alignment:.leading,spacing:7) {
             HStack(spacing:6) {
                 Toggle("До підсумку",isOn:$item.included).toggleStyle(.checkbox).labelsHidden()
+                    .accessibilityLabel("До підсумку · \(item.byline)").help(item.included ? "Вилучити цей пункт із підсумку, залишивши репліку в огляді." : "Включити цей пункт до копіювання та збереження.")
                 Label(item.kind.rawValue,systemImage:item.kind.icon).foregroundStyle(Color.lagoon)
                 Spacer(minLength:4)
                 Text(item.byline).lineLimit(1).foregroundStyle(.secondary)
@@ -183,10 +190,14 @@ private struct ReviewRow: View {
                 Picker("Тип",selection:$item.kind) {
                     ForEach(MeetingReview.Kind.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
+                    .accessibilityLabel("Тип пункту зустрічі").help("Вибрати категорію цього пункту зустрічі.")
                 TextField("Текст пункту",text:$item.text,axis:.vertical).lineLimit(2...8)
+                    .help("Виправте текст перед копіюванням або збереженням підсумку.")
                 HStack {
                     TextField("Відповідає",text:$item.owner)
+                        .accessibilityLabel("Відповідальний за пункт зустрічі").help("Звірте ім’я з початковою реплікою.")
                     TextField("Строк",text:$item.due)
+                        .accessibilityLabel("Строк виконання пункту зустрічі").help("Укажіть лише погоджену дату або час.")
                 }
                 if let issue = item.issue { Text(issue).font(.caption).foregroundStyle(.orange) }
             } else {
@@ -207,13 +218,16 @@ private struct ReviewRow: View {
                     DisclosureGroup("Початкова репліка") {
                         Text(item.source.rawSpeech ?? item.source.text).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                     }.font(.caption)
+                        .help("Звірити відредагований текст з розпізнаною реплікою.")
                 }
                 HStack {
                     Button(editing ? "Готово" : "Редагувати") { editing.toggle() }
+                        .accessibilityLabel(editing ? "Завершити редагування пункту" : "Редагувати пункт зустрічі").help(editing ? "Повернутися до перегляду пункту. Підсумок зберігається окремо." : "Уточнити текст, тип, відповідального та строк.")
                     Spacer()
                     if model.project != nil {
                         Button("До задачі") { model.draftMeetingItem(item.id) }
                             .disabled(model.locked || model.busy)
+                                .accessibilityLabel("Підготувати задачу з пункту зустрічі").help(model.busy || model.locked ? "Дочекайтеся завершення поточної дії." : "Перенести пункт у чернетку без запуску задачі.")
                     }
                 }.buttonStyle(.link).font(.callout)
             }

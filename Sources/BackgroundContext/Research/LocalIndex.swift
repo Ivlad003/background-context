@@ -43,18 +43,32 @@ final class LocalIndex {
 
     /// Weighted lexical candidate generation. One file may match a concept in headings,
     /// identifiers or body text. Grouping by file here prevents a single long file flooding the reranker.
-    func ranked(_ variants: [String], symbolsOnly: Bool = false) -> [Int] {
+    func ranked(_ variants: [String], symbolsOnly: Bool = false, stems: Bool = false) -> [Int] {
+        guard let expression = Self.expression(variants, symbolsOnly:symbolsOnly, stems:stems) else { return [] }
+        return rows("SELECT rowid FROM corpus WHERE corpus MATCH ? ORDER BY bm25(corpus,5.0,9.0,1.0), rowid LIMIT 200", expression)
+    }
+
+    /// Every file that holds one of the spellings, unranked. A hint counts them to tell a rare word from a common one.
+    func holders(_ variants: [String], stems: Bool) -> Set<Int> {
+        guard let expression = Self.expression(variants, symbolsOnly:false, stems:stems) else { return [] }
+        return Set(rows("SELECT rowid FROM corpus WHERE corpus MATCH ? LIMIT 20000", expression))
+    }
+
+    private static func expression(_ variants: [String], symbolsOnly: Bool, stems: Bool) -> String? {
         let phrases = variants.prefix(64).compactMap { raw -> String? in
             guard raw.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
-            return "\"" + raw.replacingOccurrences(of:"\"", with:"\"\"") + "\""
+            let phrase = "\"" + raw.replacingOccurrences(of:"\"", with:"\"\"") + "\""
+            // A hint plan holds Ukrainian stems. Match them as prefixes, as the row matcher does.
+            return stems && !raw.allSatisfy(\.isASCII) && !raw.contains(" ") ? phrase + " *" : phrase
         }
-        guard !phrases.isEmpty else { return [] }
-        let expression = (symbolsOnly ? "symbols : (" : "(") + phrases.joined(separator: " OR ") + ")"
+        guard !phrases.isEmpty else { return nil }
+        return (symbolsOnly ? "symbols : (" : "(") + phrases.joined(separator: " OR ") + ")"
+    }
+
+    private func rows(_ query: String, _ expression: String) -> [Int] {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
-        guard sqlite3_prepare_v2(db, """
-            SELECT rowid FROM corpus WHERE corpus MATCH ? ORDER BY bm25(corpus,5.0,9.0,1.0), rowid LIMIT 200
-            """, -1, &statement, nil) == SQLITE_OK,
+        guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK,
               sqlite3_bind_text(statement, 1, expression, -1, transient) == SQLITE_OK else { return [] }
         var ids = [Int]()
         while !Task.isCancelled && sqlite3_step(statement) == SQLITE_ROW {

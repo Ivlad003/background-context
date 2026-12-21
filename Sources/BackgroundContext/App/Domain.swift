@@ -206,6 +206,10 @@ struct Exchange: Identifiable {
     // Only user-originated questions may seed a manual rewrite. Never seed from a hint or MCP message.
     var searchQuestion:String?
     var assistedSearch=false
+    var resultKind: ChatResultKind?
+    var heardSession: UUID?
+    var diagnostics = [String]()
+    var partialSearch = false
     var validation: EvidenceStatus?
     var provided: Set<String>?
     var localPaths: Set<String> {

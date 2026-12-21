@@ -5,8 +5,8 @@
     <key>CFBundleDisplayName</key><string>Background Context</string>
     <key>CFBundleExecutable</key><string>BackgroundContext</string>
     <key>CFBundleIdentifier</key><string>app.background-context.mac</string>
-    <key>CFBundleVersion</key><string>20</string>
-    <key>CFBundleShortVersionString</key><string>0.14.0</string>
+    <key>CFBundleVersion</key><string>21</string>
+    <key>CFBundleShortVersionString</key><string>0.14.1</string>
     <key>SUFeedURL</key><string>https://github.com/Ivlad003/background-context/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key><string>BvKVrv4uAHcwvjnLuiZGv2C813FvMOJNVg4hWSXdsP8=</string>
     <key>SURequireSignedFeed</key><true/>

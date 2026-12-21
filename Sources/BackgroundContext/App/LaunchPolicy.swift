@@ -28,7 +28,7 @@ extension InterfaceCheck {
     static func syntheticModel(directory:URL) -> Assistant {
         let provider = VoiceProvider(loadKey:{ throw VoiceIssue.missingKey },send:{ _ in throw URLError(.notConnectedToInternet) })
         let voice = VoiceEngine(provider:provider,permission:{ false },makeInput:{ DisabledInput() })
-        let calls = ProviderCalls(analyze:{ _,_,_,_ in throw URLError(.notConnectedToInternet) },
+        let calls = CommandLine.arguments.contains("--answer-check") ? AnswerFixture.calls : ProviderCalls(analyze:{ _,_,_,_ in throw URLError(.notConnectedToInternet) },
                                   agent:{ _,_,_,_,_,_ in throw URLError(.notConnectedToInternet) })
         let model = Assistant(archive:Archive(directory:directory),calls:calls,voiceEngine:voice)
         model.interfaceOnly = true

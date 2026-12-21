@@ -4,6 +4,14 @@ enum ListeningMode: String, CaseIterable {
     case microphone = "Лише мікрофон"
     case mixed = "Мікрофон і програми"
     case applications = "Лише звук програм"
+
+    var helpText:String {
+        switch self {
+        case .microphone: return "Слухати тільки ваш мікрофон. Звук програм не захоплюється."
+        case .mixed: return "Розпізнавати ваш голос і звук програм окремо. Нижче виберіть програму або всі програми."
+        case .applications: return "Слухати звук програм без доступу до мікрофона. «Запитати» відкриє текстовий чат."
+        }
+    }
 }
 
 extension Assistant {
@@ -96,6 +104,13 @@ extension Assistant {
 
 struct MeetingMicToggle: View {
     @ObservedObject var model:Assistant
+    private var micHelp:String {
+        if model.switchingMic || model.starting { return "Дочекайтеся завершення перемикання або запуску звуку." }
+        if model.continuous || model.voiceRoom { return "Щоб змінити джерела, поверніться до чату." }
+        if !model.canToggleMic { return "Спершу зупиніть слухання або завершіть голосове запитання." }
+        let action = model.microphoneOff ? "Увімкнути" : "Вимкнути"
+        return action + " мікрофон лише в Background Context. У програмі дзвінка його стан не зміниться."
+    }
     var body:some View {
         Toggle(isOn:Binding(get:{ !model.microphoneOff },set:model.toggleMeetingMic)) {
             Label("Мікрофон",systemImage:model.microphoneOff ? "mic.slash" : "mic")
@@ -103,7 +118,8 @@ struct MeetingMicToggle: View {
         }
         .toggleStyle(.switch).controlSize(.small).tint(.lagoon)
         .disabled(!model.canToggleMic)
-        .help("Лише для Background Context. Не змінює мікрофон у програмі дзвінка.")
+        .accessibilityLabel("Мікрофон у Background Context")
+        .help(micHelp)
         .accessibilityIdentifier("meeting-microphone")
         .overlayCheck(model,"meeting-mic")
     }

@@ -73,6 +73,7 @@ struct QuickAgents:View {
             ForEach(LocalAgent.allCases) { agent in row(agent) }.id(revision)
             if let worker=model.project?.preferredWorker {
                 Button("Повернути автодобір задач замість \(worker.title)") {model.editProject{$0.preferredWorker=nil}}.buttonStyle(.link).disabled(unavailable)
+                    .help(unavailable ? "Завершіть активну дію та виберіть онлайн-режим." : "Знову пропонувати виконавця за метою кожної задачі.")
             }
             DisclosureGroup("Ключі й власний CLI") {
                 VStack(alignment:.leading,spacing:6) {
@@ -82,12 +83,15 @@ struct QuickAgents:View {
                     KeyEditor(label:"CURSOR_API_KEY",exists:{AgentService.hasCursorKey},save:AgentService.setCursorKey)
                     Text("Власний CLI має приймати текст зі stdin та повертати відповідь через stdout. Вибирайте лише довірений нативний файл. Зміна файла потребує повторного вибору.").font(.caption)
                     Button("Вибрати виконуваний файл…"){pickCLI()}
+                        .accessibilityLabel("Вибрати власний CLI").help("Вибрати довірену нативну програму, яка приймає текст через стандартний ввід.")
                     if let record=CommandProfile.current {
                         Text(record.path).font(.caption).textSelection(.enabled)
                         Button("Забути файл"){CommandProfile.forget();model.connectionReport[.cli]=nil;revision+=1}
+                            .accessibilityLabel("Забути вибраний файл CLI").help("Прибрати прив’язку до програми. Файл залишиться на Mac.")
                     }
                 }.disabled(unavailable)
             }
+                .help("Налаштувати ключі Kiro, Cursor і власну командну програму.")
             Divider()
         }
     }
@@ -106,13 +110,17 @@ struct QuickAgents:View {
                 Spacer()
                 if model.probing==agent {
                     Button("Скасувати"){model.cancelConnection()}
+                        .accessibilityLabel("Скасувати перевірку \(agent.title)").help("Зупинити тест підключення.")
                 } else if installed {
                     Button(model.connectionReport[agent]=="Відповідь перевірено" && (active || worker) ? "Перевірити":"Підключити") {model.connect(agent)}
                         .disabled(unavailable || (agent == .cursor && model.project==nil))
+                            .accessibilityLabel("Перевірити підключення \(agent.title)").help(model.isLocal ? "У розділі «Голос» виберіть «Онлайн»." : agent == .cursor && model.project == nil ? "Спочатку закріпіть папку проєкту для задач Cursor." : unavailable ? "Завершіть поточну дію перед перевіркою." : "Надіслати тест BC_READY і вибрати агента після відповіді. Можлива оплата.")
                 } else if let link=agent.setup {
                     Link("Встановити ↗",destination:link).disabled(model.isLocal)
+                        .accessibilityLabel("Відкрити інструкцію для \(agent.title)").help(model.isLocal ? "Сторінка встановлення доступна онлайн." : "Відкрити інструкцію зі встановлення у браузері.")
                 } else {
                     Button("Вибрати…"){pickCLI()}.disabled(unavailable)
+                        .accessibilityLabel("Вибрати файл власного CLI").help(unavailable ? "Завершіть поточну дію й увімкніть онлайн-режим." : "Указати довірений виконуваний файл macOS.")
                 }
             }
             if let status=model.connectionReport[agent] {

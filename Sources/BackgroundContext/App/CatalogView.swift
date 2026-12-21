@@ -17,7 +17,7 @@ struct CatalogView: View {
                     Text(server.name).font(.headline).lineLimit(1)
                     Spacer()
                     if !linked(server.id) {
-                        Glyph("trash","Видалити з проєкту") {
+                        Glyph("trash","Прибрати сервер \(server.name) з проєкту й видалити його токен") {
                             do {
                                 try server.setToken("")
                                 model.editProject { $0.servers.removeAll { $0.id == server.id } }
@@ -32,17 +32,22 @@ struct CatalogView: View {
                     KeyEditor(label:"Токен MCP",exists:{server.hasToken},save:server.setToken)
                     HStack {
                         Button("Перевірити") { validate(server) }.disabled(model.isLocal)
+                            .accessibilityLabel("Перевірити сервер \(server.name)").help(model.isLocal ? "Для перевірки виберіть онлайн-режим." : "Установити з’єднання й отримати список інструментів без запуску задач.")
                         if server.isValidated {
                             Toggle("Активний",isOn:flag(server,\.enabled)).disabled(model.isLocal)
+                                .accessibilityLabel("Активувати сервер \(server.name)").help(model.isLocal ? "Увімкнення сервера доступне онлайн." : "Дозволити використання цього сервера для поточного проєкту.")
                         }
                     }
                     if let tools = details[server.id] { Text(tools).font(.caption).foregroundStyle(.secondary) }
                     if server.isValidated {
                         Toggle("Читати чернетки, агентів і статуси",isOn:flag(server,\.allowRead))
+                            .help("Дозволити читання даних сервера. Запис вмикається окремо.")
                         Toggle("Запис і запуск у Виконавці",isOn:flag(server,\.allowWrite))
                             .disabled(!server.allowRead)
+                                .help(server.allowRead ? "Дозволити підтверджені дії у режимі «Виконавець»." : "Спочатку дозвольте читання.")
                         if server.enabled && server.allowRead {
                             Button("Отримати агентів") { model.loadAgents(server) }.disabled(model.isLocal)
+                                .accessibilityLabel("Отримати агентів сервера \(server.name)").help(model.isLocal ? "Список віддалених агентів доступний онлайн." : "Запитати список доступних агентів без призначення задачі.")
                             if let agents = model.remoteOptions[server.id] {
                                 Text(agents.map(\.name).joined(separator:", ")).font(.caption)
                             }
@@ -55,7 +60,9 @@ struct CatalogView: View {
         Group {
             Text("Додати сервер").font(.headline)
             TextField("Назва, наприклад Multica",text:$newName)
+                .accessibilityLabel("Назва сервера MCP").help("Уведіть коротку назву підключення без ключів чи паролів.")
             TextField("https://host/w/workspace/mcp",text:$newURL)
+                .accessibilityLabel("Адреса сервера MCP").help("Укажіть адресу MCP без токена. Віддалений сервер потребує HTTPS.")
             HStack {
                 Button("Додати") {
                     var server = MCPServer()
@@ -68,12 +75,15 @@ struct CatalogView: View {
                     insert([server])
                     newName = ""; newURL = ""
                 }
+                    .accessibilityLabel("Додати сервер до проєкту").help("Додати вимкнене підключення. Перед активацією перевірте адресу.")
                 Button("BC Server") {newName="BC Server";newURL="http://127.0.0.1:8787/mcp"}
+                    .accessibilityLabel("Підставити шаблон BC Server").help("Підставити адресу локального сервера на порту 8787.")
                 Button("Шаблон Multica") {
                     newName = "Multica"
                     newURL = "https://host/w/workspace/mcp"
                     template = true
                 }
+                    .help("Заповнити адресу Multica. Замініть host і workspace власними значеннями.")
             }
             if template {
                 Text("Замініть host і workspace. Укажіть токен окремо після додавання.").font(.caption)
@@ -83,8 +93,10 @@ struct CatalogView: View {
             DisclosureGroup("Імпорт JSON, TOML або YAML",isExpanded:$importing) {
                 VStack(alignment:.leading) {
                     SecureField("Вставити конфіг",text:$importText)
+                        .accessibilityLabel("Конфігурація MCP для імпорту").help("Вставте JSON, TOML або YAML без секретів.")
                     HStack {
                         Button("Імпортувати") { parse(importText) }.disabled(importText.isEmpty)
+                            .help(importText.isEmpty ? "Спочатку вставте конфігурацію." : "Додати знайдені підключення без запуску команд.")
                         Button("З файлу…") {
                             let panel = NSOpenPanel()
                             panel.showsHiddenFiles = true
@@ -93,9 +105,11 @@ struct CatalogView: View {
                                meta.isRegularFile == true, (meta.fileSize ?? .max) <= 1_000_000,
                                let text = try? String(contentsOf:file,encoding:.utf8) { parse(text) }
                         }
+                            .accessibilityLabel("Імпортувати конфігурацію MCP із файлу").help("Вибрати файл UTF-8 розміром до 1 МБ.")
                     }
                 }.padding(.vertical,5)
             }
+                .help("Відкрити імпорт підключень із тексту або локального файлу.")
             Text("Імпорт додає вимкнені записи. Команди не запускаються. Чернетки й інші виконавці доступні в «Агенти».")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }.disabled(model.locked)
