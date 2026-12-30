@@ -18,6 +18,36 @@ struct TernPairTests {
             #expect(intent != .pair && intent != .confirm)
         }
     }
+    @Test func taskGrammar() throws {
+        for text in ["Запусти подвійне рев’ю, перевір збереження URL", "Терн, запусти Run з двома Cursor і Fable Advisor. Перевір розміри в кошику.",
+                     "Запусти ран: перевір знижки на товари"] {
+            guard case .taskReview(let task)=try TernIntent.parse(text) else { Issue.record("Missing task");return }
+            #expect(task.lowercased().hasPrefix("перевір"))
+        }
+        for text in ["Не запускай подвійне рев’ю, перевір кошик","Запусти подвійне рев’ю, перевір кошик і підтверджую",
+                     "Запусти подвійне рев’ю, test\nsteps:","Запусти подвійне рев’ю, "+String(repeating:"x",count:801)] {
+            #expect(throws:TernProblem.self) {try TernIntent.parse(text)}
+        }
+        #expect(try TernIntent.parse("Запусти план") == .startPlan)
+    }
+    @Test func taskDigestAndPlan() throws {
+        let slug="voice0123456789ab", task="перевір кошик: $HOME && echo"
+        let sha=String(repeating:"a",count:40)
+        let hash=TernReviewProfile.sha(Data(task.utf8))
+        var lines=["name: "+slug,"base: "+sha,"parallel: 2","agent: bc-auto-cursor","finish: none","stop_on_failure: true","steps:"]
+        for suffix in ["01","02","advisor"] {
+            let key=slug+"-"+suffix
+            lines+=["  - id: "+key,"    attempts: 1"]
+            if suffix=="advisor" {lines+=["    agent: bc-auto-fable","    needs: [\(slug)-01, \(slug)-02]"]}
+            lines.append("    prompt: Review \(key) \(hash)")
+        }
+        func make(_ list:[String],_ text:String) -> TernPlan {
+            TernPlan(name:"review",content:Data((list.joined(separator:"\n")+"\n").utf8),summary:"test",task:text)
+        }
+        #expect(try TernReview.parse(slug,plan:make(lines,task)).taskHash==hash)
+        #expect(throws:TernProblem.self) {try TernReview.parse(slug,plan:make(lines,task+"!"))}
+        #expect(throws:TernProblem.self) {try TernReview.parse(slug,plan:make(lines+["    check: true"],task))}
+    }
     @Test func unrelatedRunsAndTamperedProof() throws {
         let demo=try ReleaseTests.Demo()
         defer {demo.remove()}

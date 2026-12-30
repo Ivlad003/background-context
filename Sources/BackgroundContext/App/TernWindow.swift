@@ -103,8 +103,10 @@ private struct TernView: View {
         VStack(alignment:.leading,spacing:8) {
             HStack {
                 Button {voice.submit("Запусти подвійне рев’ю")} label:{
-                    Label("Подвійне рев’ю",systemImage:"person.2.fill")
+                    Label("За профілем",systemImage:"person.2.fill")
                 }.buttonStyle(.borderedProminent).disabled(locked || voice.pending != nil || voice.following)
+                Button("Своє завдання") {voice.draft="Запусти подвійне рев’ю, "; typing=true}
+                    .disabled(locked || voice.pending != nil || voice.following)
                 Text("2 Cursor → Fable 5.2").font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 if let t=voice.ticket {
@@ -118,7 +120,7 @@ private struct TernView: View {
                 Text(result.details).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 if let location=result.location {Button("Відкрити матеріали рев’ю") {NSWorkspace.shared.open(location)}}
             } else {
-                Text("«Запусти подвійне рев’ю» · звіт українською").font(.callout).foregroundStyle(.secondary)
+                Text("Скажіть «Запусти подвійне рев’ю, перевір зміну кількості в кошику» або введіть власне завдання. Без завдання виконається готовий профіль.").font(.callout).foregroundStyle(.secondary)
             }
         }
     }
@@ -267,7 +269,7 @@ private struct TernView: View {
     private var helpText:some View {
         VStack(alignment:.leading,spacing:7) {
             Text("Приклади команд").font(.headline)
-            Text("«Запусти подвійне рев’ю» · «Озвуч звіт»\n«Запусти Курсор, перевір тести кошика без змін коду»\n«Статус останнього запуску» · «Постав запуск два на паузу»\n«Продовж запуск» · «Скасуй запуск» · «Запусти план»\n«Схвали крок два» · «Відхили крок» · «Повтори крок три»\n«Стеж за запуском» · «Вимкни сповіщення»")
+            Text("«Запусти подвійне рев’ю, перевір логіку знижок» · «Озвуч звіт»\n«Запусти Курсор, перевір тести кошика без змін коду»\n«Статус останнього запуску» · «Постав запуск два на паузу»\n«Продовж запуск» · «Скасуй запуск» · «Запусти план»\n«Схвали крок два» · «Відхили крок» · «Повтори крок три»\n«Стеж за запуском» · «Вимкни сповіщення»")
             Text("Номери відповідають списку. Зміни потребують підтвердження. Агенти й плани мають свої дозволи.").foregroundStyle(.secondary)
             Text("Запис однієї команди та текст голосової відповіді обробляє OpenRouter. Не диктуйте секретів.").foregroundStyle(.secondary)
         }.textSelection(.enabled)

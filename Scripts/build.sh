@@ -42,8 +42,9 @@ if test -f .models/ggml-tiny.bin; then
   echo "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21  .models/ggml-tiny.bin" | shasum -a 256 -c -
   cp -X .models/ggml-tiny.bin "$STAGE/Contents/Resources/"
 fi
-cp -X Resources/Whisper-LICENSE.txt README.md Guidance.md Agents.md Audio.md Research.md Filter.md Attachments.md SFCC.md "$STAGE/Contents/Resources/"
-mkdir -p "$STAGE/Contents/Resources/Examples"
+cp -X Resources/Whisper-LICENSE.txt README.md Tern.md Guidance.md Agents.md Audio.md Research.md Filter.md Attachments.md SFCC.md "$STAGE/Contents/Resources/"
+mkdir -p "$STAGE/Contents/Resources/Examples/TernReview"
+cp -X Examples/TernReview/prepare.py Examples/TernReview/dynamic.py "$STAGE/Contents/Resources/Examples/TernReview/"
 cp -X Examples/glossary.json Examples/SKILL.md "$STAGE/Contents/Resources/Examples/"
 plutil -lint "$STAGE/Contents/Info.plist" Resources/Audio.entitlements
 /usr/bin/xattr -cr "$STAGE"

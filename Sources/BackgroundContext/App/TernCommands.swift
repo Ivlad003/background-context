@@ -73,6 +73,7 @@ enum TernOperation: String, CaseIterable {
 
 enum TernIntent: Equatable {
     case runs, sessions, help, confirm, dismiss, startPlan, watch(Bool), pair, report
+    case taskReview(String)
     case inspect(String)
     case agent(String, String)
     case change(TernOperation, String, String)
@@ -103,6 +104,16 @@ enum TernIntent: Equatable {
             .replacingOccurrences(of:#"[\s,–—-]+"#,with:" ",options:.regularExpression).trimmed
         if ["озвуч звіт","прочитай звіт","покажи звіт","звіт про ревю","повтори звіт","озвуч останній звіт"].contains(normalized) {return .report}
         if normalized.range(of:#"^(?:запусти|розпочни|почни) (?:(?:подвійне|подвійний) ревю|(?:ран |run |запуск |ревю )?(?:(?:з |із )?(?:двома|двох|два|2) (?:курсорами|курсори|курсорів|cursor(?: ?ами| ?ів)?|cursor agents?) (?:і|й|та|з|із|and|\+) (?:фейбл|fable)(?: ?ом)?(?: (?:advisor|адвайз[ое]р|адвізор)(?: ?ом| ?а)?)?))$"#,options:.regularExpression) != nil {return .pair}
+        // Keep task punctuation, case and identifiers. Never turn an inline confirmation into a launch.
+        if let parts=match(#"(?:запусти|почни|розпочни)\s+(?:(?:подвійне|подвійний)\s+рев[’ʼ']?ю|(?:ран|run|запуск)(?:\s+(?:з|із)\s+(?:двома|2)\s+(?:курсорами|cursor(?:ами)?)\s+(?:і|й|та)\s+(?:фейбл|fable)(?:\s+(?:advisor|адвайзером|адвізором))?)?)[\s,:.‑—–-]+(?:(?:завдання|задача|із завданням|з завданням)[\s,:.‑—–-]+)?(.+)"#) {
+            let task=parts[0].trimmed
+            guard task.count>=5,task.count<=800,
+                  task.range(of:#"(?i)\b(?:підтверджую|підтвердити|скасуй|не треба)\b"#,options:.regularExpression)==nil,
+                  !ResearchText.sensitive(task),task==task.withoutSecrets else {
+                throw TernProblem("Сформулюйте одне завдання для рев’ю без секретів. Підтвердження скажіть окремо.")
+            }
+            return .taskReview(task)
+        }
         if ["стеж за запуском","стеж за вибраним запуском","стеж за обраним запуском","сповіщай про зміни"].contains(lower) {return .watch(true)}
         if ["не стеж за запуском","вимкни сповіщення","припини стежити"].contains(lower) {return .watch(false)}
         if ["підтверджую","підтвердити","так, підтверджую","так підтверджую"].contains(lower) { return .confirm }

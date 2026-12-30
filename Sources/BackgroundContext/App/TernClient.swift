@@ -7,6 +7,7 @@ struct TernPlan: Equatable {
     let content: Data
     let summary: String
     var review:TernReview? = nil
+    var task:String? = nil
     var hash: String { SHA256.hash(data:content).map { String(format:"%02x",$0) }.joined() }
 }
 
@@ -25,6 +26,9 @@ enum TernChange: Equatable {
         switch self {
         case let .agent(_,prompt,task):return "\(task) · нова гілка Tern\n\(prompt)\nАгент отримає це доручення і працюватиме з дозволами свого профілю."
         case .start(let plan):
+            if let task=plan.task,let r=plan.review {
+                return "Завдання: \(task)\nHEAD · \(r.revision.prefix(10)) · тільки закомічені файли. Два Cursor самі доберуть локальні скіли й файли. Fable звірить докази. Тільки читання, без злиття. Використовується квота агентів."
+            }
             if let r=plan.review {return "Коміт \(r.revision.prefix(10))\nДві окремі копії для Cursor, потім Fable читає 4 файли. Без злиття й публікації. Використовується квота агентів."}
             return "\(plan.summary) · SHA-256 \(plan.hash.prefix(12))\nПлан виконує свої команди й може змінювати Git."
         case let .run(op,r,step):
@@ -38,7 +42,9 @@ enum TernChange: Equatable {
     var question:String {
         switch self {
         case let .agent(a,_,_): return "Запустити \(TernIntent.agents[a] ?? "агента") в окремій копії проєкту?"
-        case .start(let p):return p.review != nil ? "Запустити двох агентів Курсор і радника Фейбл? Після перевірки я підготую звіт." : "Запустити вибраний план? Перевірте його команди й умови завершення у вікні."
+        case .start(let p):
+            if p.task != nil {return "Перевірте завдання у вікні. Запустити двох агентів Курсор з автоматичним вибором скілів і перевіркою Фейбл?"}
+            return p.review != nil ? "Запустити двох агентів Курсор і радника Фейбл? Після перевірки я підготую звіт." : "Запустити вибраний план? Перевірте його команди й умови завершення у вікні."
         case .run(let op,let run,let step):
             let index = step.flatMap { s in run.tasks.firstIndex(where:{$0.id==s.id}) }
             return op.title + (index.map{" номер \($0+1)"} ?? "") + "? Перевірте вибраний запуск."

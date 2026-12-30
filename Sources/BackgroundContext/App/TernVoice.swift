@@ -272,10 +272,12 @@ import SwiftUI
                         if current==nil && !following {selected=latest.runs.first?.id}
                     }
                     await reply(answer,id)
-                case .pair:
+                case .pair, .taskReview:
                     guard let profile,pairAvailable else {throw TernProblem("Для цього проєкту не налаштовано подвійне рев’ю.")}
                     guard !following else {throw TernProblem("Уже стежу за попереднім рев’ю. Дочекайтеся звіту.")}
-                    let prepared=try await client.pairPlan(root,profile:profile)
+                    let task:String?
+                    if case .taskReview(let value)=command {task=value} else {task=nil}
+                    let prepared=try await client.pairPlan(root,profile:profile,task:task)
                     guard still(id) else {return}
                     plan=prepared
                     await propose(.start(prepared),id)
@@ -295,7 +297,7 @@ import SwiftUI
                 case .dismiss: await reply("Команду скасовано.",id)
                 case .help:
                     showHelp=true
-                    await reply("Скажіть «покажи агентів», «статус останнього запуску» або «запусти Курсор» і додайте завдання.",id)
+                    await reply("Скажіть «запусти подвійне рев’ю» і додайте завдання. Також можна запитати статус останнього запуску.",id)
                 case .agent(let agent,let prompt):
                     guard !ResearchText.sensitive(prompt),prompt==prompt.withoutSecrets else {throw TernProblem("Приберіть із запиту можливі секрети.")}
                     await propose(.agent(agent,prompt,"voice-"+UUID().uuidString.lowercased().prefix(10)),id)
