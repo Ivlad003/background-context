@@ -9,7 +9,7 @@ final class UpdateService: NSObject, ObservableObject {
     static let feed = repository + "/releases/latest/download/appcast.xml"
     static var version: String {
         let p=Bundle.main.infoDictionary
-        return (p?["CFBundleShortVersionString"] as? String ?? "0.14.1") + " (" + (p?["CFBundleVersion"] as? String ?? "21") + ")"
+        return (p?["CFBundleShortVersionString"] as? String ?? "0.16.0") + " (" + (p?["CFBundleVersion"] as? String ?? "23") + ")"
     }
     weak var app: Assistant?
     @Published private(set) var ready = false

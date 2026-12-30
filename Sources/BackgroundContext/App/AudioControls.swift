@@ -19,6 +19,7 @@ struct TimedLine: Identifiable {
 
 extension Assistant {
     var voiceWait: String? {
+        if ternAudioActive {return "Зупиніть голос у вікні Tern."}
         if starting { return microphoneOff ? "Перевірте дозвіл macOS на запис системного аудіо." : "Запуск мікрофона. Перевірте запит дозволу macOS." }
         if busy { return answerProgress ?? "Готую відповідь. Зачекайте або зупиніть запит." }
         if executing != nil { return "Виконується задача. Зупинити її можна в картці." }

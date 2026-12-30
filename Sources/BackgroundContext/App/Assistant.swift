@@ -121,6 +121,7 @@ final class Assistant: ObservableObject {
     var micChange:Task<Void,Never>?
     @Published var inputLabel = ""
     @Published var checkingInput = false
+    @Published var ternAudioActive = false
     @Published var recognizing = false {didSet {updateMenu?()}}
     var inputProbe:VoiceInputSession?
     @Published var roomSpeaking = false

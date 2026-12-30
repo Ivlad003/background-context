@@ -145,8 +145,10 @@ private func hotkeyPressed(_ next: EventHandlerCallRef?, _ event: EventRef?, _ d
                                 EventParamType(typeEventHotKeyID), nil,
                                 MemoryLayout<EventHotKeyID>.size, nil, &key)
     guard err == noErr, key.signature == 0x42434744 else { return OSStatus(eventNotHandledErr) }
+    let tern = key.id == 2
     DispatchQueue.main.async {
-        (NSApp.delegate as? ApplicationDelegate)?.invokeShortcut()
+        guard let app = NSApp.delegate as? ApplicationDelegate else {return}
+        if tern {app.ternShortcut()} else {app.invokeShortcut()}
     }
     return noErr
 }
@@ -162,6 +164,9 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     private var layoutItems = [PanelLayout:NSMenuItem]()
     private var panel: FloatingPanel!
     private var hotKey: EventHotKeyRef?
+    private var ternHotKey: EventHotKeyRef?
+    private var ternWindow: TernWindow?
+    private var ternItem: NSMenuItem?
     private var handler: EventHandlerRef?
     private var assistant: Assistant!
     private var hosting: NSHostingView<PanelView>!
@@ -220,6 +225,12 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
         model.activated(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
         model.resumePolling()
+        if CommandLine.arguments.contains("--tern") {showTern()}
+        else if !model.isLocal,let saved=TernReview.Ticket.load(from:model.archive.directory.appending(path:"TernReview-Last.json")),
+                !saved.delivered,saved.project==model.project?.url.standardizedFileURL.path {
+            ternWindow=TernWindow(model,shortcut:ternHotKey != nil)
+            ternWindow?.resumeReview()
+        }
     }
     private func position(initial: Bool = false) {
         guard let screen = panel.screen ?? NSScreen.main else { return }
@@ -239,6 +250,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         assistant.activated((note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier)
     }
     func applicationWillTerminate(_ notification: Notification) {
+        ternWindow?.close()
+        if let ternHotKey {UnregisterEventHotKey(ternHotKey)}
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let handler { RemoveEventHandler(handler) }
         assistant.briefTask?.cancel()
@@ -254,6 +267,10 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         let key = EventHotKeyID(signature: 0x42434744, id: 1)
         let registered = RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), key,
                                               GetApplicationEventTarget(), 0, &hotKey)
+        if installed == noErr, RegisterEventHotKey(UInt32(kVK_ANSI_T), UInt32(controlKey | optionKey),
+            EventHotKeyID(signature:0x42434744,id:2), GetApplicationEventTarget(), 0, &ternHotKey) == noErr {
+            ternItem?.title = "Голосове керування Tern     ⌃⌥T"
+        } else {ternHotKey=nil}
         assistant.shortcutAvailable = installed == noErr && registered == noErr
         if !assistant.shortcutAvailable { assistant.notice = "⌃⌥Пробіл зайнято. Відкрийте чат із меню вгорі." }
     }
@@ -267,6 +284,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             return result
         }
         entry("Відкрити чат     ⌃⌥Пробіл", #selector(showChat)).toolTip = "Розгорнути чат і перейти до поля запиту. Голосовий діалог завершиться."
+        ternItem = entry("Голосове керування Tern", #selector(showTern))
+        ternItem?.toolTip = "Відкрити Tern без запису. Гаряча клавіша вмикає мікрофон для однієї команди."
         stopWindowItem = entry("Зупинити захоплення вікна", #selector(endWindow))
         stopWindowItem?.toolTip = AudioControlHelp.stopWindow
         finishItem = entry("Завершити й підсумувати", #selector(finishAudio))
@@ -313,6 +332,12 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     @objc private func selectLayout(_ sender:NSMenuItem) {
         guard let layout = layoutItems.first(where: { $0.value === sender })?.key else { return }
         assistant.chooseLayout(layout)
+    }
+    @objc private func showTern() {presentTern(record:false)}
+    func ternShortcut() {presentTern(record:true)}
+    private func presentTern(record:Bool) {
+        if ternWindow==nil {ternWindow=TernWindow(assistant,shortcut:ternHotKey != nil)}
+        ternWindow?.present(record:record)
     }
     func invokeShortcut() {
         guard !assistant.pickingFiles, assistant.pendingProject == nil else { return }
